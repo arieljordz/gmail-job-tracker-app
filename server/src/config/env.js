@@ -39,6 +39,12 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: optionalString,
   ANTHROPIC_MODEL: z.string().trim().default('claude-haiku-5-5'),
   SYNC_CRON: z.string().trim().default('0 */6 * * *'),
+  // Run the scheduler in exactly one API process; set false on extra instances.
+  SYNC_CRON_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  SYNC_HISTORY_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
 
   // Session cookie. `secure` works on http://localhost in Chrome/Firefox/Edge;
   // set COOKIE_SECURE=false only if a local browser (e.g. Safari) rejects it.

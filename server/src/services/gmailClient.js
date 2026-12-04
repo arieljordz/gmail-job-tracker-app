@@ -1,0 +1,61 @@
+import { auth, gmail as gmailApi } from '@googleapis/gmail';
+import { env } from '../config/env.js';
+import { withRetry } from './retry.js';
+
+/** The refresh token is no longer valid (revoked, expired, or password changed). */
+export class GmailAuthError extends Error {
+  constructor(message = 'Gmail access was revoked or expired') {
+    super(message);
+    this.name = 'GmailAuthError';
+  }
+}
+
+function isInvalidGrant(err) {
+  const data = err?.response?.data;
+  return data?.error === 'invalid_grant' || /invalid_grant/i.test(err?.message ?? '');
+}
+
+async function call(fn) {
+  try {
+    return await withRetry(fn);
+  } catch (err) {
+    if (isInvalidGrant(err)) throw new GmailAuthError();
+    throw err;
+  }
+}
+
+/**
+ * Read-only Gmail access for one user. Uses Google's standalone Gmail client
+ * (@googleapis/gmail) rather than the full `googleapis` bundle, which takes
+ * ~30s to load because it includes every Google API.
+ */
+export function createGmailClient(refreshToken) {
+  const oauth = new auth.OAuth2({
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    redirectUri: env.GOOGLE_REDIRECT_URI,
+  });
+  oauth.setCredentials({ refresh_token: refreshToken });
+  const gmail = gmailApi({ version: 'v1', auth: oauth });
+
+  return {
+    /** All message ids matching the query, across every result page. */
+    async listMessageIds(query) {
+      const ids = [];
+      let pageToken;
+      do {
+        const { data } = await call(() =>
+          gmail.users.messages.list({ userId: 'me', q: query, maxResults: 500, pageToken }),
+        );
+        for (const m of data.messages ?? []) ids.push(m.id);
+        pageToken = data.nextPageToken ?? undefined;
+      } while (pageToken);
+      return ids;
+    },
+
+    async getMessage(id) {
+      const { data } = await call(() => gmail.users.messages.get({ userId: 'me', id, format: 'full' }));
+      return data;
+    },
+  };
+}

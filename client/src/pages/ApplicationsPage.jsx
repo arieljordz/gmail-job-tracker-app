@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { useApplications, useDeleteApplication } from '../api/applications';
+import { useApplications, useDeleteApplication, useUpdateApplication } from '../api/applications';
 import { getErrorMessage } from '../api/client';
 import { NeedsReviewBadge, SourceBadge, StatusBadge } from '../components/Badges';
 import ApplicationFormModal from '../components/ApplicationFormModal';
@@ -97,6 +97,17 @@ export default function ApplicationsPage() {
 
   const { data, isLoading, isError, error, isFetching, refetch } = useApplications({ ...state, limit: PAGE_SIZE });
   const remove = useDeleteApplication();
+  const review = useUpdateApplication();
+
+  function markReviewed(app) {
+    review.mutate(
+      { id: app.id, needsReview: false },
+      {
+        onSuccess: () => toast.success(`${app.company} marked as reviewed`),
+        onError: (err) => toast.error(getErrorMessage(err)),
+      },
+    );
+  }
 
   const hasFilters = FILTER_KEYS.some((k) => state[k]);
   const items = data?.items ?? [];
@@ -248,7 +259,20 @@ export default function ApplicationsPage() {
                           >
                             {a.company}
                           </button>
-                          {a.needsReview && <NeedsReviewBadge />}
+                          {a.needsReview && (
+                            <>
+                              <NeedsReviewBadge />
+                              <button
+                                type="button"
+                                onClick={() => markReviewed(a)}
+                                disabled={review.isPending}
+                                className="rounded px-1.5 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
+                                aria-label={`Mark ${a.company} as reviewed`}
+                              >
+                                ✓ Mark reviewed
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">{a.role || <span className="text-slate-400">—</span>}</td>

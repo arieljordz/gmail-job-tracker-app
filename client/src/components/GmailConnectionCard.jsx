@@ -30,9 +30,6 @@ export default function GmailConnectionCard() {
               'Not connected. Connect Gmail to import application updates automatically.'
             )}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Last synced: {user.lastSyncedAt ? new Date(user.lastSyncedAt).toLocaleString() : 'never'}
-          </p>
         </div>
         <span
           className={`rounded-full px-3 py-1 text-xs font-medium ${

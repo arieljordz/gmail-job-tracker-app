@@ -6,21 +6,25 @@ import { env, isProduction } from './config/env.js';
 import healthRouter from './routes/health.js';
 import { createAuthRouter } from './routes/auth.js';
 import applicationsRouter from './routes/applications.js';
+import { createSyncRouter } from './routes/sync.js';
 import { googleAuth as defaultGoogleAuth } from './services/googleAuth.js';
+import { createGmailSync } from './services/gmailSync.js';
 import { originCheck } from './middleware/originCheck.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const DEFAULT_LIMITS = {
   auth: 30, // OAuth + Gmail disconnect, per IP per 15 minutes
   session: 300, // /me and logout, per IP per 15 minutes
+  sync: 10, // manual Gmail syncs, per IP per 15 minutes
 };
 
 /**
  * Builds the Express app without starting a listener (so tests can use Supertest).
- * External integrations are injectable so tests never hit Google.
+ * External integrations are injectable so tests never hit Google or Anthropic.
  */
-export function createApp({ googleAuth = defaultGoogleAuth, limits = {} } = {}) {
+export function createApp({ googleAuth = defaultGoogleAuth, gmailSync = createGmailSync(), limits = {} } = {}) {
   const app = express();
+  const allLimits = { ...DEFAULT_LIMITS, ...limits };
 
   app.disable('x-powered-by');
   // Behind Render/Railway's proxy in production, so req.ip and secure cookies work.
@@ -38,8 +42,9 @@ export function createApp({ googleAuth = defaultGoogleAuth, limits = {} } = {}) 
   app.use('/api', originCheck);
 
   app.use('/api/health', healthRouter);
-  app.use('/api/auth', createAuthRouter({ googleAuth, limits: { ...DEFAULT_LIMITS, ...limits } }));
+  app.use('/api/auth', createAuthRouter({ googleAuth, limits: allLimits }));
   app.use('/api/applications', applicationsRouter);
+  app.use('/api/sync', createSyncRouter({ gmailSync, limits: allLimits }));
 
   app.use(notFound);
   app.use(errorHandler);

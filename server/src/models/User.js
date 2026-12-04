@@ -13,7 +13,29 @@ const userSchema = new mongoose.Schema(
     gmailConnected: { type: Boolean, default: false },
 
     lastSyncedAt: { type: Date, default: null },
+    // Sync lock: set atomically by gmailSync. syncLockedAt lets a lock left by
+    // a crashed process expire instead of blocking syncs forever.
     syncInProgress: { type: Boolean, default: false },
+    syncLockedAt: { type: Date, default: null },
+    lastSyncResult: {
+      type: new mongoose.Schema(
+        {
+          scanned: Number,
+          newEmails: Number,
+          created: Number,
+          updated: Number,
+          skipped: Number,
+          errors: Number,
+          error: { type: String, default: null },
+          trigger: { type: String, enum: ['manual', 'scheduled'] },
+          startedAt: Date,
+          finishedAt: Date,
+        },
+        // `errors` is the API's field name for the failure count.
+        { _id: false, suppressReservedKeysWarning: true },
+      ),
+      default: null,
+    },
 
     settings: {
       followUpDays: { type: Number, default: 14, min: 1, max: 365 },
@@ -40,6 +62,8 @@ userSchema.methods.toPublic = function toPublic() {
     avatar: this.avatar,
     gmailConnected: this.gmailConnected,
     lastSyncedAt: this.lastSyncedAt,
+    syncInProgress: this.syncInProgress,
+    lastSyncResult: this.lastSyncResult ?? null,
     settings: { followUpDays: this.settings?.followUpDays ?? 14 },
   };
 };
