@@ -1,7 +1,6 @@
 /**
  * Retry with exponential backoff + jitter for transient failures (HTTP 429,
- * 5xx and network resets). Used for Gmail calls; the Anthropic SDK has its own
- * equivalent built in (configured via maxRetries in emailClassifier.js).
+ * 5xx and network resets). Used for Gmail calls.
  */
 const NETWORK_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE']);
 

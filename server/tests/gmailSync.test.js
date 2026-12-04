@@ -5,11 +5,10 @@ import { ProcessedEmail } from '../src/models/ProcessedEmail.js';
 import { StatusEvent } from '../src/models/StatusEvent.js';
 import { User } from '../src/models/User.js';
 import { encrypt } from '../src/services/crypto.js';
-import { createEmailClassifier } from '../src/services/emailClassifier.js';
-import { GmailAuthError } from '../src/services/gmailClient.js';
+import { GmailApiDisabledError, GmailAuthError } from '../src/services/gmailClient.js';
 import { SEARCH_TERMS, createGmailSync } from '../src/services/gmailSync.js';
 import { signSession } from '../src/services/session.js';
-import { CLASSIFICATIONS, SAMPLE, fakeAnthropic, fakeGmail, gmailMessage } from './helpers/gmailFixtures.js';
+import { CLASSIFICATIONS, SAMPLE, fakeClassifier, fakeGmail, gmailMessage } from './helpers/gmailFixtures.js';
 import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memoryDb.js';
 
 const ORIGIN = 'http://localhost:5173';
@@ -20,10 +19,9 @@ let bob;
 
 function setup(messages, { classifications = CLASSIFICATIONS, overrides = {}, listDelayMs } = {}) {
   const gmail = fakeGmail(messages, { listDelayMs });
-  const anthropic = fakeAnthropic(classifications, overrides);
-  const classifier = createEmailClassifier({ client: anthropic, model: 'claude-haiku-5-5' });
+  const classifier = fakeClassifier(classifications, overrides);
   const sync = createGmailSync({ createGmail: gmail.factory, classifier });
-  return { gmail, anthropic, sync };
+  return { gmail, classifier, sync };
 }
 
 const allSamples = () => [SAMPLE.stripeRejectionNoRole, SAMPLE.linkedinJobAlert, SAMPLE.stripeConfirmation, SAMPLE.workdayGlobex];
@@ -40,12 +38,12 @@ beforeEach(async () => {
 
 describe('syncUser: sample emails end to end', () => {
   it('imports confirmations, applies a role-less rejection, extracts Workday employers and ignores job alerts', async () => {
-    const { gmail, anthropic, sync } = setup(allSamples());
+    const { gmail, classifier, sync } = setup(allSamples());
     const stats = await sync.syncUser(jane._id);
 
     expect(stats).toEqual({ scanned: 4, newEmails: 4, created: 2, updated: 1, skipped: 1, errors: 0 });
     expect(gmail.state.tokens).toEqual([REFRESH_TOKEN]);
-    expect(anthropic.calls).toHaveLength(4);
+    expect(classifier.calls).toHaveLength(4);
 
     const apps = await Application.find({ userId: jane._id }).sort({ company: 1 }).lean();
     expect(apps.map((a) => [a.company, a.role, a.status, a.origin, a.needsReview])).toEqual([
@@ -102,12 +100,12 @@ describe('syncUser: sample emails end to end', () => {
 
 describe('duplicates and incremental sync', () => {
   it('skips message ids already processed and searches from lastSyncedAt', async () => {
-    const { gmail, anthropic, sync } = setup(allSamples());
+    const { gmail, classifier, sync } = setup(allSamples());
     await sync.syncUser(jane._id);
     const second = await sync.syncUser(jane._id);
 
     expect(second).toEqual({ scanned: 4, newEmails: 0, created: 0, updated: 0, skipped: 0, errors: 0 });
-    expect(anthropic.calls).toHaveLength(4);
+    expect(classifier.calls).toHaveLength(4);
     expect(await StatusEvent.countDocuments()).toBe(3);
     expect(await ProcessedEmail.countDocuments()).toBe(4);
 
@@ -192,8 +190,11 @@ describe('matching and status progression', () => {
 });
 
 describe('errors', () => {
-  it('records unparseable classifications as "error" and keeps going', async () => {
-    const { sync } = setup(allSamples(), { overrides: { 'BODY-MARKER-GLOBEX': 'Sorry, I am not sure.' } });
+  it('records emails the classifier fails on as "error" and keeps going', async () => {
+    const broken = () => {
+      throw new Error('cannot classify');
+    };
+    const { sync } = setup(allSamples(), { overrides: { 'BODY-MARKER-GLOBEX': broken } });
     const stats = await sync.syncUser(jane._id);
 
     expect(stats).toMatchObject({ newEmails: 4, created: 1, updated: 1, skipped: 1, errors: 1 });
@@ -201,12 +202,20 @@ describe('errors', () => {
     expect((await User.findById(jane._id).lean()).lastSyncedAt).toBeInstanceOf(Date);
   });
 
-  it('leaves transient Claude failures unrecorded so the next sync retries them', async () => {
-    const overloaded = () => {
-      throw Object.assign(new Error('overloaded'), { status: 529 });
+  it('leaves messages Gmail failed to return unrecorded so the next sync retries them', async () => {
+    const gmail = fakeGmail([SAMPLE.stripeConfirmation, SAMPLE.workdayGlobex]);
+    const flaky = (token) => {
+      const client = gmail.factory(token);
+      return {
+        ...client,
+        getMessage: async (id) => {
+          if (id === 'msg-workday-globex') throw Object.assign(new Error('backend error'), { status: 503 });
+          return client.getMessage(id);
+        },
+      };
     };
-    const first = setup([SAMPLE.stripeConfirmation, SAMPLE.workdayGlobex], { overrides: { 'BODY-MARKER-GLOBEX': overloaded } });
-    expect(await first.sync.syncUser(jane._id)).toMatchObject({ created: 1, errors: 1 });
+    const first = createGmailSync({ createGmail: flaky, classifier: fakeClassifier() });
+    expect(await first.syncUser(jane._id)).toMatchObject({ created: 1, errors: 1 });
     expect(await ProcessedEmail.exists({ gmailMessageId: 'msg-workday-globex' })).toBeNull();
     expect((await User.findById(jane._id).lean()).lastSyncedAt).toBeNull(); // window not advanced
 
@@ -309,7 +318,7 @@ describe('sync API', () => {
     expect(res.body.error.code).toBe('SYNC_IN_PROGRESS');
   });
 
-  it('falls back to the keyword rules when no Anthropic API key is configured', async () => {
+  it('classifies with the keyword rules by default', async () => {
     const app = createApp({ gmailSync: createGmailSync({ createGmail: fakeGmail(allSamples()).factory }) });
     const res = await request(app).post('/api/sync/gmail').set('Origin', ORIGIN).set('Cookie', cookie(jane));
     expect(res.status).toBe(200);
@@ -321,6 +330,23 @@ describe('sync API', () => {
       ['Stripe', 'Backend Engineer', 'Rejected'],
     ]);
     expect((await User.findById(jane._id).lean()).syncInProgress).toBe(false);
+  });
+
+  it('explains a disabled Gmail API and releases the lock', async () => {
+    const factory = () => ({
+      listMessageIds: async () => {
+        throw new GmailApiDisabledError('Gmail API has not been used in project 123 before or it is disabled.');
+      },
+      getMessage: async () => ({}),
+    });
+    const app = createApp({ gmailSync: createGmailSync({ createGmail: factory, classifier: { classify: async () => ({}) } }) });
+    const res = await request(app).post('/api/sync/gmail').set('Origin', ORIGIN).set('Cookie', cookie(jane));
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('GMAIL_API_DISABLED');
+    expect(res.body.error.message).toMatch(/Gmail API is not enabled/);
+    const stored = await User.findById(jane._id).lean();
+    expect(stored).toMatchObject({ syncInProgress: false, gmailConnected: true });
+    expect(stored.lastSyncResult.error).toMatch(/Gmail API is not enabled/);
   });
 
   it('rate-limits manual syncs', async () => {

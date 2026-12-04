@@ -10,6 +10,22 @@ export class GmailAuthError extends Error {
   }
 }
 
+/** The Gmail API is turned off in the Google Cloud project that owns the OAuth client. */
+export class GmailApiDisabledError extends Error {
+  constructor(message = 'The Gmail API is not enabled in the Google Cloud project') {
+    super(message);
+    this.name = 'GmailApiDisabledError';
+  }
+}
+
+function isApiDisabled(err) {
+  const reasons = (err?.errors ?? err?.response?.data?.error?.errors ?? []).map((e) => e?.reason);
+  return (
+    reasons.includes('accessNotConfigured') ||
+    /has not been used in project|API .*is disabled|SERVICE_DISABLED/i.test(err?.message ?? '')
+  );
+}
+
 function isInvalidGrant(err) {
   const data = err?.response?.data;
   return data?.error === 'invalid_grant' || /invalid_grant/i.test(err?.message ?? '');
@@ -20,6 +36,7 @@ async function call(fn) {
     return await withRetry(fn);
   } catch (err) {
     if (isInvalidGrant(err)) throw new GmailAuthError();
+    if (isApiDisabled(err)) throw new GmailApiDisabledError(err.message);
     throw err;
   }
 }

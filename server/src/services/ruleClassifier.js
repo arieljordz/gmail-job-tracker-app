@@ -1,12 +1,11 @@
 /**
- * Free, offline alternative to the Claude classifier: keyword rules decide
- * whether an email is about one of the user's applications and extract
- * { company, role, status }. Returns the same shape as emailClassifier's
- * parseClassification, so the sync treats both classifiers the same way.
+ * Email classifier: free, offline keyword rules decide whether an email is
+ * about one of the user's applications and extract { company, role, status }
+ * as { is_job_application, company, role, status, summary }.
  *
- * Less accurate than Claude: unusual wording is missed, and company/role
- * extraction relies on common phrasings ("applying to X", "the Y role").
- * New applications created from it are marked "Needs review" by the matcher.
+ * Unusual wording is missed, and company/role extraction relies on common
+ * phrasings ("applying to X", "the Y role"). New applications created from it
+ * are marked "Needs review" by the matcher.
  */
 
 // ---- not-a-job-application filters -------------------------------------------

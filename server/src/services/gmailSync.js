@@ -1,4 +1,3 @@
-import Anthropic from '@anthropic-ai/sdk';
 import pLimit from 'p-limit';
 import { env, isTest } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -6,8 +5,7 @@ import { ProcessedEmail } from '../models/ProcessedEmail.js';
 import { User } from '../models/User.js';
 import { applyJobEmail } from './applicationMatcher.js';
 import { decrypt } from './crypto.js';
-import { ClassificationError, createEmailClassifier } from './emailClassifier.js';
-import { GmailAuthError, createGmailClient } from './gmailClient.js';
+import { GmailApiDisabledError, GmailAuthError, createGmailClient } from './gmailClient.js';
 import { parseGmailMessage } from './gmailParser.js';
 import { createRuleClassifier } from './ruleClassifier.js';
 
@@ -24,15 +22,6 @@ function log(...args) {
   if (!isTest) console.log('[sync]', ...args);
 }
 
-/** Errors that mean every Claude call will fail, so the sync should stop. */
-function isFatalClaudeError(err) {
-  return (
-    err instanceof Anthropic.AuthenticationError ||
-    err instanceof Anthropic.PermissionDeniedError ||
-    err instanceof Anthropic.NotFoundError
-  );
-}
-
 function toAppError(err) {
   if (err instanceof AppError) return err;
   if (err instanceof GmailAuthError) {
@@ -41,17 +30,11 @@ function toAppError(err) {
       code: 'GMAIL_REAUTH_REQUIRED',
     });
   }
-  if (err instanceof Anthropic.NotFoundError) {
-    return new AppError(`Claude model "${env.ANTHROPIC_MODEL}" is not available. Check ANTHROPIC_MODEL.`, {
-      status: 503,
-      code: 'ANTHROPIC_MODEL_UNAVAILABLE',
-    });
-  }
-  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return new AppError('The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.', {
-      status: 503,
-      code: 'ANTHROPIC_AUTH_FAILED',
-    });
+  if (err instanceof GmailApiDisabledError) {
+    return new AppError(
+      'The Gmail API is not enabled in your Google Cloud project. Enable it under APIs & Services → Library → Gmail API, wait a few minutes, then sync again.',
+      { status: 503, code: 'GMAIL_API_DISABLED' },
+    );
   }
   return new AppError('Gmail sync failed. Please try again later.', { status: 502, code: 'SYNC_FAILED' });
 }
@@ -87,13 +70,8 @@ export function createGmailSync({
   concurrency = 5,
   now = () => new Date(),
 } = {}) {
-  let defaultClassifier;
-  /** Claude when ANTHROPIC_API_KEY is set; otherwise the free keyword rules. */
-  function getClassifier() {
-    if (classifier) return classifier;
-    defaultClassifier ??= env.ANTHROPIC_API_KEY ? createEmailClassifier() : createRuleClassifier();
-    return defaultClassifier;
-  }
+  // Emails are classified by the keyword rules (ruleClassifier.js); tests inject a fake.
+  const emailClassifier = classifier ?? createRuleClassifier();
 
   function buildQuery(lastSyncedAt) {
     const window = lastSyncedAt
@@ -133,7 +111,6 @@ export function createGmailSync({
     let fatal = null;
 
     try {
-      const claude = getClassifier();
       const gmail = createGmail(decrypt(user.encryptedRefreshToken));
 
       const ids = [...new Set(await gmail.listMessageIds(buildQuery(user.lastSyncedAt)))];
@@ -143,7 +120,7 @@ export function createGmailSync({
       const fresh = ids.filter((id) => !seen.has(id));
       stats.newEmails = fresh.length;
 
-      // Fetch + classify with at most `concurrency` messages (and Claude calls) in flight.
+      // Fetch + classify with at most `concurrency` messages in flight.
       const limit = pLimit(concurrency);
       const outcomes = await Promise.all(
         fresh.map((id) =>
@@ -152,15 +129,14 @@ export function createGmailSync({
             try {
               email = parseGmailMessage(await gmail.getMessage(id));
             } catch (err) {
-              if (err instanceof GmailAuthError) throw err;
+              if (err instanceof GmailAuthError || err instanceof GmailApiDisabledError) throw err;
               return { id, kind: 'retry', err };
             }
             try {
-              return { id, email, kind: 'ok', result: await claude.classify(email) };
+              return { id, email, kind: 'ok', result: await emailClassifier.classify(email) };
             } catch (err) {
-              if (err instanceof ClassificationError) return { id, email, kind: 'invalid', err };
-              if (isFatalClaudeError(err)) throw err;
-              return { id, email, kind: 'retry', err };
+              // Classification is deterministic: retrying would fail the same way.
+              return { id, email, kind: 'invalid', err };
             }
           }),
         ),
@@ -227,7 +203,7 @@ export function createGmailSync({
     }
 
     if (fatal) throw toAppError(fatal);
-    log(`user ${userId} (${trigger}, classifier: ${getClassifier().model}):`, JSON.stringify(stats));
+    log(`user ${userId} (${trigger}, classifier: ${emailClassifier.model}):`, JSON.stringify(stats));
     return stats;
   }
 

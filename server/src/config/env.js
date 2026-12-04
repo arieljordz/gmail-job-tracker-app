@@ -9,9 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../../.env'), quiet: true });
 
 /**
- * Milestone 1 only needs the server/database variables. Auth, Gmail and
- * Anthropic secrets are parsed here so their format is checked early, but they
- * become mandatory in the milestone that first uses them.
+ * Auth and Gmail secrets are optional at parse time so tests and local setup
+ * can start without them; AUTH_KEYS lists the ones sign-in needs (mandatory in
+ * production).
  */
 const optionalString = z
   .string()
@@ -36,8 +36,6 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   GOOGLE_REDIRECT_URI: optionalString,
-  ANTHROPIC_API_KEY: optionalString,
-  ANTHROPIC_MODEL: z.string().trim().default('claude-haiku-5-5'),
   SYNC_CRON: z.string().trim().default('0 */6 * * *'),
   // Run the scheduler in exactly one API process; set false on extra instances.
   SYNC_CRON_ENABLED: z

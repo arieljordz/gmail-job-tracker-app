@@ -30,5 +30,3 @@ services:
         sync: false
       - key: GOOGLE_REDIRECT_URI
         sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false

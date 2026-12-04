@@ -1,4 +1,4 @@
-/** Builders for Gmail API message payloads and fake Gmail / Anthropic clients. */
+/** Builders for Gmail API message payloads, a fake Gmail client and a fake classifier. */
 
 export const b64url = (s) => Buffer.from(s, 'utf8').toString('base64url');
 
@@ -55,7 +55,7 @@ export const SAMPLE = {
   }),
 };
 
-/** Canned Claude classifications, keyed by a string that appears in the email. */
+/** Canned classifications, keyed by a string that appears in the email. */
 export const CLASSIFICATIONS = {
   'BODY-MARKER-STRIPE-1': {
     is_job_application: true,
@@ -88,28 +88,25 @@ export const CLASSIFICATIONS = {
 };
 
 /**
- * Minimal stand-in for the Anthropic client: returns the canned JSON whose
- * marker appears in the user message. `overrides[marker]` may be a raw text
- * reply or a function that throws.
+ * Stand-in classifier: returns the canned classification whose marker appears
+ * in the email's subject or body. `overrides[marker]` may be a result object or
+ * a function (e.g. one that throws).
  */
-export function fakeAnthropic(classifications = CLASSIFICATIONS, overrides = {}) {
+export function fakeClassifier(classifications = CLASSIFICATIONS, overrides = {}) {
   const calls = [];
   return {
     calls,
-    messages: {
-      async create(params) {
-        calls.push(params);
-        const content = params.messages[0].content;
-        for (const [marker, value] of Object.entries(overrides)) {
-          if (content.includes(marker)) {
-            if (typeof value === 'function') return value(params);
-            return { stop_reason: 'end_turn', content: [{ type: 'text', text: value }] };
-          }
-        }
-        const marker = Object.keys(classifications).find((m) => content.includes(m));
-        if (!marker) throw new Error(`fakeAnthropic: no canned classification for: ${content.slice(0, 120)}`);
-        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(classifications[marker]) }] };
-      },
+    model: 'fake',
+    async classify(email) {
+      calls.push(email);
+      const text = `${email.subject}
+${email.body}`;
+      for (const [marker, value] of Object.entries(overrides)) {
+        if (text.includes(marker)) return typeof value === 'function' ? value(email) : value;
+      }
+      const marker = Object.keys(classifications).find((m) => text.includes(m));
+      if (!marker) throw new Error(`fakeClassifier: no canned classification for: ${text.slice(0, 120)}`);
+      return { ...classifications[marker] };
     },
   };
 }

@@ -22,7 +22,7 @@ const DEFAULT_LIMITS = {
 
 /**
  * Builds the Express app without starting a listener (so tests can use Supertest).
- * External integrations are injectable so tests never hit Google or Anthropic.
+ * External integrations are injectable so tests never hit Google.
  */
 export function createApp({ googleAuth = defaultGoogleAuth, gmailSync = createGmailSync(), limits = {} } = {}) {
   const app = express();
