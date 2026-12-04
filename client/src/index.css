@@ -1,0 +1,4 @@
+@import 'tailwindcss';
+
+/* Class-based dark mode (wired up in Milestone 7). */
+@custom-variant dark (&:where(.dark, .dark *));
