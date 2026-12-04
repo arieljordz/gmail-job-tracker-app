@@ -4,10 +4,21 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { env, isProduction } from './config/env.js';
 import healthRouter from './routes/health.js';
+import { createAuthRouter } from './routes/auth.js';
+import { googleAuth as defaultGoogleAuth } from './services/googleAuth.js';
+import { originCheck } from './middleware/originCheck.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
-/** Builds the Express app without starting a listener (so tests can use Supertest). */
-export function createApp() {
+const DEFAULT_LIMITS = {
+  auth: 30, // OAuth + Gmail disconnect, per IP per 15 minutes
+  session: 300, // /me and logout, per IP per 15 minutes
+};
+
+/**
+ * Builds the Express app without starting a listener (so tests can use Supertest).
+ * External integrations are injectable so tests never hit Google.
+ */
+export function createApp({ googleAuth = defaultGoogleAuth, limits = {} } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -23,8 +34,10 @@ export function createApp() {
   );
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
+  app.use('/api', originCheck);
 
   app.use('/api/health', healthRouter);
+  app.use('/api/auth', createAuthRouter({ googleAuth, limits: { ...DEFAULT_LIMITS, ...limits } }));
 
   app.use(notFound);
   app.use(errorHandler);

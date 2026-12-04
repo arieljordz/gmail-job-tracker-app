@@ -1,5 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import HealthBadge from './HealthBadge';
+import UserMenu from './UserMenu';
+import { useOAuthNotice } from '../hooks/useOAuthNotice';
 
 const NAV = [
   { to: '/board', label: 'Board' },
@@ -9,6 +11,8 @@ const NAV = [
 ];
 
 export default function Layout() {
+  useOAuthNotice();
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -30,6 +34,7 @@ export default function Layout() {
             ))}
           </nav>
           <HealthBadge />
+          <UserMenu />
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8">

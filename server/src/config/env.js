@@ -39,7 +39,24 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: optionalString,
   ANTHROPIC_MODEL: z.string().trim().default('claude-haiku-5-5'),
   SYNC_CRON: z.string().trim().default('0 */6 * * *'),
+
+  // Session cookie. `secure` works on http://localhost in Chrome/Firefox/Edge;
+  // set COOKIE_SECURE=false only if a local browser (e.g. Safari) rejects it.
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
 });
+
+/** Variables the Google sign-in flow cannot work without. */
+export const AUTH_KEYS = [
+  'JWT_SECRET',
+  'TOKEN_ENCRYPTION_KEY',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GOOGLE_REDIRECT_URI',
+];
 
 function loadEnv() {
   const raw = { ...process.env };
@@ -55,9 +72,21 @@ function loadEnv() {
       .join('\n');
     throw new Error(`Invalid environment configuration:\n${details}`);
   }
-  return Object.freeze(parsed.data);
+
+  const data = parsed.data;
+  if (data.NODE_ENV === 'production') {
+    const missing = AUTH_KEYS.filter((key) => !data[key]);
+    if (missing.length) throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
+    if (data.JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
+  }
+  return Object.freeze(data);
 }
 
 export const env = loadEnv();
 export const isProduction = env.NODE_ENV === 'production';
 export const isTest = env.NODE_ENV === 'test';
+
+/** Returns the names of the given variables that are not configured. */
+export function missingEnv(keys) {
+  return keys.filter((key) => !env[key]);
+}

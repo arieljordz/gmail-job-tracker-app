@@ -2,7 +2,20 @@
 
 Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only) and Claude for email classification.
 
-> **Status:** Milestone 1 (Foundation) — monorepo scaffold, Express + MongoDB, React + Vite + Tailwind shell, health check. Authentication, CRUD, Kanban, Gmail sync and dashboards arrive in later milestones.
+> **Status:** Milestone 2 (Authentication) — Google sign-in, JWT cookie sessions, encrypted refresh-token storage, Gmail disconnect. CRUD, Kanban, Gmail sync and dashboards arrive in later milestones.
+
+## API (so far)
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Liveness + DB readiness (503 if MongoDB is down) |
+| GET | `/api/auth/google` | Begin Google OAuth (sets a short-lived `oauth_state` cookie) |
+| GET | `/api/auth/google/callback` | Verify state, store encrypted refresh token, set session cookie, redirect to the client |
+| GET | `/api/auth/me` | Current user (`401` when signed out) |
+| POST | `/api/auth/logout` | Clear the session cookie |
+| DELETE | `/api/auth/gmail` | Revoke the Google token and delete it |
+
+State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Referer`) matching `CLIENT_URL`; others get `403 FORBIDDEN_ORIGIN`. OAuth and disconnect routes are rate-limited to 30 requests per 15 minutes per IP.
 
 ## Repository layout
 
@@ -41,7 +54,7 @@ Track job applications and automatically import application updates (confirmatio
 cp .env.example .env        # PowerShell: Copy-Item .env.example .env
 ```
 
-For Milestone 1 only `PORT`, `CLIENT_URL` and `MONGODB_URI` matter; the defaults work with a local MongoDB. Generate the secrets now so they're ready for Milestone 2:
+The defaults for `PORT`, `CLIENT_URL` and `MONGODB_URI` work with a local MongoDB. Sign-in additionally needs `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the three `GOOGLE_*` values (see [Google Cloud setup](#google-cloud-setup-needed-from-milestone-2)); until they are set, "Sign in with Google" shows a "not configured" message. Generate the secrets with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # JWT_SECRET
@@ -86,7 +99,11 @@ The Vite dev server proxies `/api/*` to the API, so the browser talks to a singl
 npm test
 ```
 
-Runs the Jest + Supertest suite in `server/`. The DB integration test uses a separate `job_application_tracker_test` database, drops it afterwards, and skips itself if MongoDB isn't reachable; no other test needs live services.
+Runs the Jest + Supertest suite in `server/`. Google is replaced by an injected fake, and auth tests run against an in-memory MongoDB (`mongodb-memory-server`, which downloads a MongoDB binary once on first run and caches it). The small DB integration test uses a separate `job_application_tracker_test` database on your local MongoDB, drops it afterwards, and skips itself if MongoDB isn't reachable.
+
+### Session cookies on localhost
+
+The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and Firefox accept `Secure` cookies on `http://localhost`; if your browser (e.g. Safari) doesn't, set `COOKIE_SECURE=false` in `.env` for local development only.
 
 ## Google Cloud setup (needed from Milestone 2)
 
