@@ -29,8 +29,8 @@ export function createApp({ googleAuth = defaultGoogleAuth, gmailSync = createGm
   const allLimits = { ...DEFAULT_LIMITS, ...limits };
 
   app.disable('x-powered-by');
-  // Behind Render/Railway's proxy in production, so req.ip and secure cookies work.
-  if (isProduction) app.set('trust proxy', 1);
+  // Behind Render/Railway's proxy (and Vercel's rewrite) in production, so req.ip and secure cookies work.
+  if (isProduction) app.set('trust proxy', env.TRUST_PROXY);
 
   app.use(helmet());
   app.use(

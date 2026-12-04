@@ -53,6 +53,10 @@ const envSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  // Production only: number of reverse proxies in front of the API, so req.ip
+  // (used for rate limiting) is the visitor's address. 1 = Render/Railway alone;
+  // 2 = behind the Vercel /api rewrite as well.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
 });
 
 /** Variables the Google sign-in flow cannot work without. */

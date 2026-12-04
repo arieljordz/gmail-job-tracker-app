@@ -12,8 +12,8 @@ import StatusTimeline from './StatusTimeline';
 
 function Section({ title, children }) {
   return (
-    <section className="border-t border-slate-200 px-6 py-5">
-      <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
+    <section className="border-t border-slate-200 dark:border-slate-700 px-6 py-5">
+      <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{title}</h3>
       {children}
     </section>
   );
@@ -42,11 +42,11 @@ function DrawerBody({ id, titleId, onClose }) {
         <h2 id={titleId} className="text-lg font-semibold">
           {missing ? 'Application not found' : "Couldn't load this application"}
         </h2>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           {missing ? 'It may have been deleted.' : getErrorMessage(error)}
         </p>
         {!missing && (
-          <button type="button" onClick={() => refetch()} className="mt-3 text-sm font-medium text-indigo-600 hover:underline">
+          <button type="button" onClick={() => refetch()} className="mt-3 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline">
             Retry
           </button>
         )}
@@ -89,11 +89,11 @@ function DrawerBody({ id, titleId, onClose }) {
   return (
     <>
       <div className="px-6 pt-6 pb-5">
-        <h2 id={titleId} className="pr-10 text-xl font-semibold tracking-tight text-slate-900">
+        <h2 id={titleId} className="pr-10 text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
           {app.company}
         </h2>
-        <p className="text-slate-600">{app.role || <span className="text-slate-400">Role unknown</span>}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <p className="text-slate-600 dark:text-slate-400">{app.role || <span className="text-slate-500 dark:text-slate-400">Role unknown</span>}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
           <StatusBadge status={app.status} />
           <SourceBadge source={app.source} />
           {app.needsReview && <NeedsReviewBadge />}
@@ -105,7 +105,7 @@ function DrawerBody({ id, titleId, onClose }) {
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div>
-            <label htmlFor="drawer-quick-status" className="block text-xs font-medium text-slate-600">
+            <label htmlFor="drawer-quick-status" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
               Status
             </label>
             <select
@@ -113,7 +113,7 @@ function DrawerBody({ id, titleId, onClose }) {
               value={app.status}
               onChange={onStatusChange}
               disabled={changeStatus.isPending}
-              className="mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              className="mt-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
             >
               {STATUSES.map((s) => (
                 <option key={s}>{s}</option>
@@ -125,7 +125,7 @@ function DrawerBody({ id, titleId, onClose }) {
               type="button"
               onClick={markReviewed}
               disabled={review.isPending}
-              className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:opacity-60"
+              className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 disabled:opacity-60"
             >
               ✓ Mark as reviewed
             </button>
@@ -134,7 +134,7 @@ function DrawerBody({ id, titleId, onClose }) {
             type="button"
             onClick={onDelete}
             disabled={remove.isPending}
-            className="ml-auto rounded-md px-3 py-1.5 text-sm font-medium text-rose-600 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
+            className="ml-auto rounded-md px-3 py-1.5 text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
           >
             Delete
           </button>
@@ -176,7 +176,7 @@ export default function ApplicationDrawer() {
       onClick={(e) => {
         if (e.target === ref.current) close();
       }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-xl overflow-y-auto bg-white p-0 shadow-2xl backdrop:bg-slate-900/40"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-xl overflow-y-auto bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 p-0 shadow-2xl backdrop:bg-slate-900/40 dark:backdrop:bg-black/60"
     >
       {openId && (
         <div className="relative min-h-full">
@@ -184,7 +184,7 @@ export default function ApplicationDrawer() {
             type="button"
             onClick={close}
             aria-label="Close details"
-            className="absolute top-5 right-5 z-10 rounded-md p-1 text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="absolute top-5 right-5 z-10 rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor">
               <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />

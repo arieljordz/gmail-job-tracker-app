@@ -1,4 +1,23 @@
 @import 'tailwindcss';
 
-/* Class-based dark mode (wired up in Milestone 7). */
+/* Class-based dark mode: <html class="dark">, set by src/lib/theme.js (and an inline script in index.html). */
 @custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+:root.dark {
+  /* Native controls (date pickers, scrollbars, <dialog>) follow the theme. */
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -2,7 +2,7 @@
 
 Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only). Emails are classified with free keyword rules by default, or with Claude if you add an Anthropic API key.
 
-> **Status:** Milestones 1–6 done: Google sign-in, applications CRUD with table view and CSV export, Kanban board with drag-and-drop and a detail drawer with status history, **Gmail auto-import** (Sync now + every 6 hours), and the **dashboard, follow-up reminders and account settings**. Polish and deployment (Milestone 7) is still to come.
+> **Status:** All seven milestones are done: Google sign-in, applications CRUD with table view and CSV export, Kanban board with a history drawer, Gmail auto-import (Sync now + every 6 hours), dashboard, follow-up reminders and account settings, plus dark mode, accessibility polish and deployment configuration.
 
 ## How Gmail auto-import works
 
@@ -30,7 +30,7 @@ Only one sync runs per user at a time (atomic lock on the user document; a lock 
 - **CSV export**: **Export CSV** on the Applications page downloads every application matching the current filters and sort (up to 10,000). Cells starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets don't run them as formulas.
 - **Delete my account and data** (Settings): after typing `DELETE`, revokes the Google token and deletes all of your applications, status events, processed-email records and your user record, then signs you out. Refused with 409 while a Gmail sync is running.
 
-## API (so far)
+## API
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -78,17 +78,20 @@ State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Re
 ├── server/            Express API (Node 20+, ES modules, Mongoose)
 │   ├── src/
 │   │   ├── config/        env validation (Zod) and MongoDB connection
-│   │   ├── models/        Mongoose models            (Milestone 2+)
+│   │   ├── models/        User, Application, StatusEvent, ProcessedEmail
+│   │   ├── schemas/       Zod request schemas
 │   │   ├── routes/        REST routes under /api
-│   │   ├── controllers/                              (Milestone 2+)
-│   │   ├── middleware/    errorHandler (+ requireAuth, validate later)
-│   │   ├── services/      gmailSync, emailClassifier, crypto (later)
-│   │   ├── jobs/          node-cron jobs             (Milestone 5)
+│   │   ├── controllers/   thin HTTP handlers
+│   │   ├── middleware/    auth, validation, origin check, rate limits, errors
+│   │   ├── services/      gmailSync, classifiers, matcher, stats, account, crypto
+│   │   ├── jobs/          node-cron sync schedule
 │   │   ├── app.js         Express app factory (used by tests)
 │   │   └── server.js      process entry point
 │   └── tests/         Jest + Supertest
 ├── client/            React 18 + Vite + Tailwind CSS v4
-│   └── src/ (api, components, pages, hooks, lib)
+│   ├── src/ (api, components, pages, hooks, lib)
+│   └── vercel.json    Vercel config: /api rewrite + SPA fallback
+├── render.yaml        Render blueprint for the API
 ├── .env.example       documented environment variables (placeholders only)
 └── package.json       root dev scripts
 ```
@@ -108,7 +111,7 @@ State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Re
 cp .env.example .env        # PowerShell: Copy-Item .env.example .env
 ```
 
-The defaults for `PORT`, `CLIENT_URL` and `MONGODB_URI` work with a local MongoDB. Sign-in additionally needs `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the three `GOOGLE_*` values (see [Google Cloud setup](#google-cloud-setup-needed-from-milestone-2)); until they are set, "Sign in with Google" shows a "not configured" message. Generate the secrets with:
+The defaults for `PORT`, `CLIENT_URL` and `MONGODB_URI` work with a local MongoDB. Sign-in additionally needs `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the three `GOOGLE_*` values (see [Google Cloud setup](#google-cloud-setup)); until they are set, "Sign in with Google" shows a "not configured" message. Generate the secrets with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # JWT_SECRET
@@ -159,7 +162,7 @@ Runs the Jest + Supertest suite in `server/`. Google is replaced by an injected 
 
 The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and Firefox accept `Secure` cookies on `http://localhost`; if your browser (e.g. Safari) doesn't, set `COOKIE_SECURE=false` in `.env` for local development only.
 
-## Google Cloud setup (needed from Milestone 2)
+## Google Cloud setup
 
 1. Go to <https://console.cloud.google.com/> and **create a project** (e.g. "Job Tracker").
 2. **APIs & Services → Library**, search for **Gmail API** and click **Enable**.
@@ -202,9 +205,70 @@ The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and 
 
 Without `ANTHROPIC_API_KEY`, sync uses the free keyword rules instead. The Claude API is billed separately from a Claude Pro/Max subscription (prepaid credits in the Anthropic Console).
 
+## Look and accessibility
+
+- **Dark mode:** the sun/moon/monitor switch in the header picks Light, Dark or System (follows your OS). The choice is saved in the browser and applied before the page paints.
+- **Keyboard:** a "Skip to content" link, visible focus rings, a native `<dialog>` for modals and the drawer (focus is trapped, Escape closes), and keyboard drag-and-drop on the board (or the drawer's status picker).
+- **Screen readers:** page titles change per page, badges carry text (not colour alone), the weekly chart has an equivalent hidden table, and drag-and-drop moves are announced.
+- **Motion:** animations are switched off when the OS asks for reduced motion.
+- **Errors:** forms show field errors inline; failed actions show a toast; a failed background refresh shows a toast; if your session expires you're sent to sign in with a notice.
+
+## Deployment
+
+The API goes to **Render** (or Railway), the client to **Vercel**, and the database to **MongoDB Atlas**.
+
+### Why the client proxies `/api`
+
+The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site API calls (`*.vercel.app` → `*.onrender.com`). So the browser only ever talks to the Vercel domain: `client/vercel.json` rewrites `/api/*` to the API. The cookie, the OAuth redirect and the Origin check all stay on one site, and `VITE_API_URL` stays unset.
+
+### 1. MongoDB Atlas
+
+1. Create a cluster (the free M0 tier is fine) and a database user.
+2. **Network Access:** Render and Railway have no fixed outbound IPs on their basic plans, so allow `0.0.0.0/0`. The database user's password is what protects it, so make it long and random.
+3. Copy the `mongodb+srv://…/job-tracker-db?…` connection string.
+
+### 2. API on Render
+
+1. In Render: **New → Blueprint**, pick this repository. `render.yaml` creates the `job-tracker-api` web service (root `server/`, `npm ci --omit=dev`, `npm start`, health check `/api/health`, and a generated `JWT_SECRET`).
+2. Fill in the variables it asks for:
+
+   | Variable | Value |
+   |---|---|
+   | `MONGODB_URI` | Atlas connection string |
+   | `CLIENT_URL` | `https://<your-app>.vercel.app` (no trailing slash) |
+   | `GOOGLE_REDIRECT_URI` | `https://<your-app>.vercel.app/api/auth/google/callback` (the **Vercel** domain) |
+   | `TOKEN_ENCRYPTION_KEY` | 64 hex characters (see *Configure environment* above). Keep it: changing it makes stored Google tokens unreadable, and users must reconnect Gmail |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from Google Cloud |
+   | `ANTHROPIC_API_KEY` | optional; leave empty to use the free keyword classifier |
+
+   `NODE_ENV=production` makes the server refuse to start if any sign-in variable is missing. `TRUST_PROXY=2` counts Vercel's proxy plus Render's, so rate limits see the visitor's IP.
+3. Note the service URL, e.g. `https://job-tracker-api.onrender.com`, and check `/api/health` returns `"db":"connected"`.
+
+**On Railway:** create a service from the repo with root directory `server`, start command `npm start`, and the same variables (set `NODE_ENV=production`, `TRUST_PROXY=2`, and generate `JWT_SECRET` yourself).
+
+**Scheduled sync:** the 6-hourly sync runs inside the API process. Render's free instances sleep after 15 minutes without traffic, so scheduled syncs only run while it's awake; **Sync now** always works. Use a paid (always-on) instance if you want reliable background syncing. Run exactly one instance, or set `SYNC_CRON_ENABLED=false` on the others.
+
+### 3. Client on Vercel
+
+1. In `client/vercel.json`, replace `YOUR-API-HOST` with the API host from step 2 (e.g. `job-tracker-api.onrender.com`), and commit.
+2. In Vercel: **Add New → Project**, import the repo, set **Root Directory** to `client`. Vercel detects Vite (`npm run build`, output `dist`). Don't set `VITE_API_URL`.
+3. Deploy, then make sure `CLIENT_URL` and `GOOGLE_REDIRECT_URI` on the API use this exact domain.
+
+### 4. Google Cloud for production
+
+1. In your OAuth client, add the authorized redirect URI `https://<your-app>.vercel.app/api/auth/google/callback` (keep the localhost one for development).
+2. While the app is in **Testing**, only listed test users can sign in and Google refresh tokens expire after 7 days (reconnect Gmail weekly). Publishing for other users requires Google's verification, because `gmail.readonly` is a restricted scope.
+
+### Production checklist
+
+- [ ] `/api/health` on the Vercel domain returns `ok` (proves the rewrite works)
+- [ ] Signing in lands on the board, and a refresh keeps you signed in
+- [ ] **Sync now** works, and Settings shows the last sync
+- [ ] `.env` is not committed (`git ls-files .env` prints nothing)
+
 ## Security notes
 
 - Gmail access is **read-only** (`gmail.readonly`); no send/modify/delete scopes are ever requested.
 - Full email bodies are never stored, only subject, extracted fields and a short summary.
-- Google refresh tokens will be encrypted at rest with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
+- Google refresh tokens are encrypted at rest with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
 - Never commit `.env`; it is git-ignored. `.env.example` contains placeholders only.

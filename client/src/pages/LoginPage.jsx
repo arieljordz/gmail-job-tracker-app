@@ -1,6 +1,7 @@
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { startGoogleSignIn, useMe } from '../api/auth';
 import Spinner from '../components/Spinner';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 const ERRORS = {
   access_denied: 'Sign-in was cancelled on Google.',
@@ -23,6 +24,7 @@ function GoogleLogo() {
 }
 
 export default function LoginPage() {
+  useDocumentTitle('Sign in');
   const { data: user, isLoading } = useMe();
   const [params] = useSearchParams();
   const error = params.get('error');
@@ -38,14 +40,14 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 shadow-sm">
         <h1 className="text-2xl font-semibold tracking-tight">Job Application Tracker</h1>
-        <p className="mt-2 text-slate-600">
+        <p className="mt-2 text-slate-600 dark:text-slate-400">
           Keep every application in one place and let your inbox update their status automatically.
         </p>
 
         {error && (
-          <p role="alert" className="mt-6 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className="mt-6 rounded-md bg-red-50 dark:bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
             {ERRORS[error] ?? 'Sign-in failed. Please try again.'}
           </p>
         )}
@@ -53,14 +55,14 @@ export default function LoginPage() {
         <button
           type="button"
           onClick={startGoogleSignIn}
-          className="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2.5 font-medium text-slate-800 shadow-sm hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+          className="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-4 py-2.5 font-medium text-slate-800 dark:text-slate-200 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
         >
           <GoogleLogo />
           Sign in with Google
         </button>
 
-        <div className="mt-6 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-          <p className="font-medium text-slate-800">What we access</p>
+        <div className="mt-6 rounded-lg bg-slate-50 dark:bg-slate-800/60 p-4 text-sm text-slate-600 dark:text-slate-400">
+          <p className="font-medium text-slate-800 dark:text-slate-200">What we access</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <strong>Read-only</strong> Gmail access, used only to find job application emails. We can never

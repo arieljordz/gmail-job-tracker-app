@@ -14,16 +14,16 @@ export default function UserMenu() {
       {user.avatar ? (
         <img src={user.avatar} alt="" referrerPolicy="no-referrer" className="h-8 w-8 rounded-full" />
       ) : (
-        <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">
+        <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-sm font-semibold text-indigo-700 dark:text-indigo-300">
           {initials}
         </span>
       )}
-      <span className="hidden text-sm text-slate-700 sm:inline">{user.name || user.email}</span>
+      <span className="hidden text-sm text-slate-700 dark:text-slate-300 sm:inline">{user.name || user.email}</span>
       <button
         type="button"
         disabled={logout.isPending}
         onClick={() => logout.mutate(undefined, { onSuccess: () => navigate('/login', { replace: true }) })}
-        className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50"
+        className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50"
       >
         Sign out
       </button>

@@ -7,11 +7,16 @@ import Spinner from '../components/Spinner';
 import { useAppDrawer } from '../hooks/useAppDrawer';
 import { STATUSES } from '../lib/constants';
 import { daysSince, formatDate } from '../lib/format';
+import { useTheme } from '../lib/theme';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
-// Single-series charts share one hue (sequential blue, step 500); text stays in text colors.
-const SERIES = '#2370cd';
-const GRID = '#e2e8f0'; // slate-200: hairline, recessive
-const AXIS_TEXT = '#64748b'; // slate-500
+// Single-series charts share one hue (sequential blue: step 500 on light, step 400 on dark),
+// with hairline recessive grids; text stays in text colors.
+const CHART_COLORS = {
+  light: { series: '#2370cd', grid: '#e2e8f0', axis: '#64748b', cursor: '#f1f5f9' },
+  dark: { series: '#338ced', grid: '#334155', axis: '#94a3b8', cursor: '#1e293b' },
+};
+const useChartColors = () => CHART_COLORS[useTheme().dark ? 'dark' : 'light'];
 
 const weekFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const weekLabel = (iso) => weekFmt.format(new Date(`${iso}T00:00:00Z`));
@@ -20,9 +25,9 @@ const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 
 function Card({ title, description, children, className = '' }) {
   return (
-    <section className={`rounded-xl border border-slate-200 bg-white p-5 ${className}`}>
-      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-      {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+    <section className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 ${className}`}>
+      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+      {description && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{description}</p>}
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -30,16 +35,17 @@ function Card({ title, description, children, className = '' }) {
 
 function StatTile({ label, value, detail }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5">
-      <p className="text-sm font-medium text-slate-500">{label}</p>
-      <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
-      {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
+      <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{value}</p>
+      {detail && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p>}
     </div>
   );
 }
 
 /** Horizontal bars for a short list of categories; value label at the bar tip. */
 function BarList({ rows, label }) {
+  const { series } = useChartColors();
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
     <ul aria-label={label} className="space-y-2.5">
@@ -50,9 +56,9 @@ function BarList({ rows, label }) {
             <span
               aria-hidden="true"
               className="h-4 rounded-r"
-              style={{ width: `${(r.count / max) * 85}%`, minWidth: r.count ? 4 : 0, background: SERIES }}
+              style={{ width: `${(r.count / max) * 85}%`, minWidth: r.count ? 4 : 0, background: series }}
             />
-            <span className="tabular-nums text-slate-700">
+            <span className="tabular-nums text-slate-700 dark:text-slate-300">
               {r.count}
               <span className="sr-only"> {r.name}</span>
             </span>
@@ -67,43 +73,44 @@ function WeekTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
   const { weekStart, count } = payload[0].payload;
   return (
-    <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm shadow-md">
-      <p className="font-medium text-slate-900">Week of {weekLabel(weekStart)}</p>
-      <p className="text-slate-600">{plural(count, 'application')}</p>
+    <div className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-md">
+      <p className="font-medium text-slate-900 dark:text-slate-100">Week of {weekLabel(weekStart)}</p>
+      <p className="text-slate-600 dark:text-slate-400">{plural(count, 'application')}</p>
     </div>
   );
 }
 
 function PerWeekChart({ data }) {
+  const colors = useChartColors();
   const empty = data.every((w) => w.count === 0);
   return (
     <>
       <div aria-hidden="true" className="h-60">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-            <CartesianGrid vertical={false} stroke={GRID} />
+            <CartesianGrid vertical={false} stroke={colors.grid} />
             <XAxis
               dataKey="weekStart"
               tickFormatter={weekLabel}
-              tick={{ fill: AXIS_TEXT, fontSize: 12 }}
+              tick={{ fill: colors.axis, fontSize: 12 }}
               tickLine={false}
-              axisLine={{ stroke: GRID }}
+              axisLine={{ stroke: colors.grid }}
               interval="preserveStartEnd"
               minTickGap={12}
             />
             <YAxis
               allowDecimals={false}
-              tick={{ fill: AXIS_TEXT, fontSize: 12 }}
+              tick={{ fill: colors.axis, fontSize: 12 }}
               tickLine={false}
               axisLine={false}
               domain={[0, (max) => Math.max(4, max)]}
             />
-            <Tooltip content={<WeekTooltip />} cursor={{ fill: '#f1f5f9' }} />
-            <Bar dataKey="count" fill={SERIES} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+            <Tooltip content={<WeekTooltip />} cursor={{ fill: colors.cursor }} />
+            <Bar dataKey="count" fill={colors.series} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>
-      {empty && <p className="mt-2 text-center text-sm text-slate-500">No applications in the last 12 weeks.</p>}
+      {empty && <p className="mt-2 text-center text-sm text-slate-500 dark:text-slate-400">No applications in the last 12 weeks.</p>}
       <table className="sr-only">
         <caption>Applications per week</caption>
         <thead>
@@ -128,24 +135,24 @@ function PerWeekChart({ data }) {
 function FollowUps({ followUps, onOpen }) {
   if (!followUps.count) {
     return (
-      <p className="text-sm text-slate-500">
+      <p className="text-sm text-slate-500 dark:text-slate-400">
         Nothing to chase: no application has been waiting at Applied for more than {followUps.days} days.
       </p>
     );
   }
   return (
     <>
-      <ul className="divide-y divide-slate-100">
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800">
         {followUps.items.map((a) => (
           <li key={a.id}>
             <button
               type="button"
               onClick={() => onOpen(a.id)}
-              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
-              <span className="font-medium text-slate-900">{a.company}</span>
-              <span className="text-sm text-slate-600">{a.role || 'Role unknown'}</span>
-              <span className="ml-auto text-xs text-slate-500">
+              <span className="font-medium text-slate-900 dark:text-slate-100">{a.company}</span>
+              <span className="text-sm text-slate-600 dark:text-slate-400">{a.role || 'Role unknown'}</span>
+              <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">
                 Applied {formatDate(a.appliedAt)} · no update for {daysSince(a.updatedAt)} days
               </span>
             </button>
@@ -153,7 +160,7 @@ function FollowUps({ followUps, onOpen }) {
         ))}
       </ul>
       {followUps.count > followUps.items.length && (
-        <p className="mt-2 text-xs text-slate-500">
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
           Showing the {followUps.items.length} longest-waiting of {followUps.count}.
         </p>
       )}
@@ -162,6 +169,7 @@ function FollowUps({ followUps, onOpen }) {
 }
 
 export default function DashboardPage() {
+  useDocumentTitle('Dashboard');
   const { data, isLoading, isError, error, refetch } = useStats();
   const { open } = useAppDrawer();
 
@@ -174,7 +182,7 @@ export default function DashboardPage() {
   }
   if (isError) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+      <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-6 text-sm text-rose-800 dark:text-rose-300">
         Couldn't load the dashboard: {getErrorMessage(error)}
         <button type="button" onClick={() => refetch()} className="ml-2 font-medium underline">
           Retry
@@ -190,11 +198,11 @@ export default function DashboardPage() {
       <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
 
       {data.total === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <p className="font-medium text-slate-700">No applications yet</p>
-          <p className="mt-1 text-sm text-slate-500">
-            Add one on the <Link to="/board" className="text-indigo-600 hover:underline">Board</Link>, or run{' '}
-            <Link to="/settings" className="text-indigo-600 hover:underline">Sync now</Link> to import them from Gmail.
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 p-10 text-center">
+          <p className="font-medium text-slate-700 dark:text-slate-300">No applications yet</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Add one on the <Link to="/board" className="text-indigo-600 dark:text-indigo-400 hover:underline">Board</Link>, or run{' '}
+            <Link to="/settings" className="text-indigo-600 dark:text-indigo-400 hover:underline">Sync now</Link> to import them from Gmail.
           </p>
         </div>
       ) : (
@@ -215,7 +223,7 @@ export default function DashboardPage() {
           </div>
 
           {data.needsReview > 0 && (
-            <p className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+            <p className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 dark:bg-amber-500/10 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-300">
               <NeedsReviewBadge />
               {plural(data.needsReview, 'Gmail import')} to check. Open them from the{' '}
               <Link to="/board" className="font-medium underline">
@@ -249,7 +257,7 @@ export default function DashboardPage() {
                 <>
                   <FollowUpBadge days={data.followUps.days} /> Applications still at Applied with no update for over{' '}
                   {data.followUps.days} days. Change the number of days in{' '}
-                  <Link to="/settings" className="text-indigo-600 hover:underline">
+                  <Link to="/settings" className="text-indigo-600 dark:text-indigo-400 hover:underline">
                     Settings
                   </Link>
                   .

@@ -82,20 +82,20 @@ function toPayload(v) {
 }
 
 const inputClass = (invalid) =>
-  `mt-1 block w-full rounded-md border bg-white px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 ${
-    invalid ? 'border-rose-400 focus:ring-rose-500/30' : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/30'
+  `mt-1 block w-full rounded-md border bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 ${
+    invalid ? 'border-rose-400 focus:ring-rose-500/30' : 'border-slate-300 dark:border-slate-600 focus:border-indigo-500 focus:ring-indigo-500/30'
   }`;
 
 function Field({ id, label, error, required, className = '', children }) {
   return (
     <div className={className}>
-      <label htmlFor={id} className="block text-sm font-medium text-slate-700">
+      <label htmlFor={id} className="block text-sm font-medium text-slate-700 dark:text-slate-300">
         {label}
-        {required && <span className="text-rose-600"> *</span>}
+        {required && <span className="text-rose-600 dark:text-rose-400"> *</span>}
       </label>
       {children}
       {error && (
-        <p id={`${id}-error`} className="mt-1 text-xs text-rose-600">
+        <p id={`${id}-error`} className="mt-1 text-xs text-rose-600 dark:text-rose-400">
           {error}
         </p>
       )}
@@ -185,7 +185,7 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
     <form noValidate onSubmit={onSubmit} className={panel ? '' : 'flex min-h-0 flex-1 flex-col'}>
       <div className={panel ? 'grid gap-4' : 'grid flex-1 gap-4 overflow-y-auto px-6 py-5 sm:grid-cols-2'}>
         {serverError && (
-          <p role="alert" className={`rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700 ${wide}`}>
+          <p role="alert" className={`rounded-md bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300 ${wide}`}>
             {serverError}
           </p>
         )}
@@ -229,7 +229,7 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
         </Field>
 
         <fieldset className={wide}>
-          <legend className="text-sm font-medium text-slate-700">Salary</legend>
+          <legend className="text-sm font-medium text-slate-700 dark:text-slate-300">Salary</legend>
           <div className="mt-1 grid grid-cols-[1fr_1fr_6rem] gap-3">
             <Field id={fid('salaryMin')} label={<span className="sr-only">Minimum</span>} error={errors.salaryMin}>
               <input type="number" min="0" inputMode="numeric" placeholder="Min" {...bind('salaryMin')} />
@@ -259,12 +259,12 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
         </Field>
       </div>
 
-      <footer className={panel ? 'mt-5 flex justify-end gap-3' : 'flex justify-end gap-3 border-t border-slate-200 px-6 py-4'}>
+      <footer className={panel ? 'mt-5 flex justify-end gap-3' : 'flex justify-end gap-3 border-t border-slate-200 dark:border-slate-700 px-6 py-4'}>
         {onCancel && (
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="rounded-md px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             Cancel
           </button>
@@ -272,7 +272,7 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-60"
+          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 disabled:opacity-60"
         >
           {pending ? 'Saving…' : isEdit ? 'Save changes' : 'Add application'}
         </button>
