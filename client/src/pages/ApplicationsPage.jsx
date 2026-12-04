@@ -5,6 +5,7 @@ import { useApplications, useDeleteApplication, useUpdateApplication } from '../
 import { getErrorMessage } from '../api/client';
 import { NeedsReviewBadge, SourceBadge, StatusBadge } from '../components/Badges';
 import ApplicationFormModal from '../components/ApplicationFormModal';
+import { useAppDrawer } from '../hooks/useAppDrawer';
 import Spinner from '../components/Spinner';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { SOURCES, STATUSES } from '../lib/constants';
@@ -89,6 +90,7 @@ export default function ApplicationsPage() {
   const [search, setSearch] = useState(state.q);
   const debouncedSearch = useDebouncedValue(search);
   const [editing, setEditing] = useState(null); // null | 'new' | application
+  const { open: openDrawer } = useAppDrawer();
 
   useEffect(() => {
     if (debouncedSearch.trim() !== state.q) update({ q: debouncedSearch.trim() });
@@ -254,7 +256,7 @@ export default function ApplicationsPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setEditing(a)}
+                            onClick={() => openDrawer(a.id)}
                             className="font-medium text-slate-900 hover:text-indigo-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                           >
                             {a.company}

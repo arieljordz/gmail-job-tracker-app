@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { Application, CASE_INSENSITIVE, toApplicationDTO } from '../models/Application.js';
-import { StatusEvent } from '../models/StatusEvent.js';
+import { StatusEvent, toStatusEventDTO } from '../models/StatusEvent.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { STATUS_RANK } from './statusRank.js';
 
@@ -110,4 +110,31 @@ export async function deleteApplication(userId, id) {
   const { deletedCount } = await Application.deleteOne({ _id: id, userId });
   if (!deletedCount) throw notFound();
   await StatusEvent.deleteMany({ applicationId: id, userId });
+}
+
+/** The board loads every application at once; beyond this, it shows the most recently updated. */
+export const BOARD_LIMIT = 1000;
+
+export async function listBoard(userId) {
+  const docs = await Application.find({ userId }).sort({ updatedAt: -1, _id: -1 }).limit(BOARD_LIMIT + 1).lean();
+  return { items: docs.slice(0, BOARD_LIMIT).map(toApplicationDTO), truncated: docs.length > BOARD_LIMIT };
+}
+
+/** Moves an application to `status` and records it on the timeline; a no-op if unchanged. */
+export async function changeStatus(userId, id, status) {
+  const app = await Application.findOne({ _id: id, userId });
+  if (!app) throw notFound();
+  if (app.status === status) return toApplicationDTO(app);
+
+  app.status = status;
+  await app.save();
+  await recordStatusEvent(userId, app);
+  return toApplicationDTO(app);
+}
+
+/** Status timeline, newest first. */
+export async function listStatusEvents(userId, id) {
+  if (!(await Application.exists({ _id: id, userId }))) throw notFound();
+  const events = await StatusEvent.find({ applicationId: id, userId }).sort({ date: -1, createdAt: -1, _id: -1 }).lean();
+  return events.map(toStatusEventDTO);
 }

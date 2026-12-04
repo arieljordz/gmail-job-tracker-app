@@ -4,6 +4,7 @@ import RequireAuth from './components/RequireAuth';
 import LoginPage from './pages/LoginPage';
 import SettingsPage from './pages/SettingsPage';
 import ApplicationsPage from './pages/ApplicationsPage';
+import BoardPage from './pages/BoardPage';
 import PlaceholderPage from './pages/PlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
 
@@ -14,10 +15,7 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
           <Route index element={<Navigate to="/board" replace />} />
-          <Route
-            path="board"
-            element={<PlaceholderPage title="Board" milestone={4} description="Kanban board with a column per status." />}
-          />
+          <Route path="board" element={<BoardPage />} />
           <Route path="applications" element={<ApplicationsPage />} />
           <Route
             path="dashboard"

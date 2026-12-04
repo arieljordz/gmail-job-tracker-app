@@ -49,6 +49,9 @@ describe('authentication', () => {
     ['get', '/api/applications/64b000000000000000000000'],
     ['patch', '/api/applications/64b000000000000000000000'],
     ['delete', '/api/applications/64b000000000000000000000'],
+    ['get', '/api/applications/board'],
+    ['patch', '/api/applications/64b000000000000000000000/status'],
+    ['get', '/api/applications/64b000000000000000000000/events'],
   ])('%s %s requires a session', async (method, url) => {
     const res = await request(app)[method](url).set('Origin', ORIGIN);
     expect(res.status).toBe(401);
@@ -280,5 +283,95 @@ describe('GET/PATCH/DELETE /api/applications/:id', () => {
       expect(await Application.countDocuments()).toBe(1);
       expect(await StatusEvent.countDocuments()).toBe(1);
     });
+  });
+});
+
+describe('GET /api/applications/board', () => {
+  it("returns all of the user's applications, most recently updated first", async () => {
+    await seed(jane, [{ company: 'Old' }, { company: 'New' }]);
+    await Application.updateOne({ company: 'New' }, { $set: { notes: 'touched' } });
+    await seed(bob, [{ company: 'Bobs' }]);
+
+    const res = await as(jane).get('/api/applications/board');
+    expect(res.status).toBe(200);
+    expect(res.body.truncated).toBe(false);
+    expect(res.body.items.map((a) => a.company)).toEqual(['New', 'Old']);
+  });
+});
+
+describe('PATCH /api/applications/:id/status', () => {
+  let created;
+  beforeEach(async () => {
+    created = (await as(jane).post('/api/applications').send(valid())).body.application;
+  });
+
+  it('changes the status and records a manual status event', async () => {
+    const res = await as(jane).patch(`/api/applications/${created.id}/status`).send({ status: 'Interview' });
+    expect(res.status).toBe(200);
+    expect(res.body.application.status).toBe('Interview');
+    const events = await StatusEvent.find({ applicationId: created.id }).sort({ createdAt: 1 }).lean();
+    expect(events.map((e) => [e.status, e.source])).toEqual([
+      ['Applied', 'manual'],
+      ['Interview', 'manual'],
+    ]);
+  });
+
+  it('allows moving backwards (manual changes are not rank-limited)', async () => {
+    await as(jane).patch(`/api/applications/${created.id}/status`).send({ status: 'Offer' });
+    const res = await as(jane).patch(`/api/applications/${created.id}/status`).send({ status: 'Screening' });
+    expect(res.body.application.status).toBe('Screening');
+  });
+
+  it('does not record an event when the status is unchanged', async () => {
+    const res = await as(jane).patch(`/api/applications/${created.id}/status`).send({ status: 'Applied' });
+    expect(res.status).toBe(200);
+    expect(await StatusEvent.countDocuments({ applicationId: created.id })).toBe(1);
+  });
+
+  it('rejects an unknown status or extra-only body', async () => {
+    for (const body of [{ status: 'Hired' }, {}, { notes: 'x' }]) {
+      const res = await as(jane).patch(`/api/applications/${created.id}/status`).send(body);
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("returns 404 for another user's application and changes nothing", async () => {
+    const res = await as(bob).patch(`/api/applications/${created.id}/status`).send({ status: 'Rejected' });
+    expect(res.status).toBe(404);
+    expect((await Application.findById(created.id).lean()).status).toBe('Applied');
+    expect(await StatusEvent.countDocuments({ userId: bob._id })).toBe(0);
+  });
+
+  it('is blocked from a foreign origin', async () => {
+    const res = await request(app)
+      .patch(`/api/applications/${created.id}/status`)
+      .set('Cookie', `session=${signSession(jane._id)}`)
+      .set('Origin', 'https://evil.example')
+      .send({ status: 'Rejected' });
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('GET /api/applications/:id/events', () => {
+  it('returns the timeline newest first, including Gmail subject and summary', async () => {
+    const [doc] = await seed(jane, [{ company: 'Stripe', status: 'Rejected', origin: 'gmail' }]);
+    await StatusEvent.create([
+      { applicationId: doc._id, userId: jane._id, status: 'Applied', source: 'gmail', date: new Date('2026-10-02'), subject: 'Thanks for applying', summary: 'Confirmed.', gmailMessageId: 'm1' },
+      { applicationId: doc._id, userId: jane._id, status: 'Rejected', source: 'gmail', date: new Date('2026-10-20'), subject: 'An update', summary: 'Not moving forward.', gmailMessageId: 'm2' },
+    ]);
+
+    const res = await as(jane).get(`/api/applications/${doc.id}/events`);
+    expect(res.status).toBe(200);
+    expect(res.body.events.map((e) => [e.status, e.subject, e.summary])).toEqual([
+      ['Rejected', 'An update', 'Not moving forward.'],
+      ['Applied', 'Thanks for applying', 'Confirmed.'],
+    ]);
+  });
+
+  it("returns 404 for another user's application", async () => {
+    const [doc] = await seed(jane, [{ company: 'Stripe' }]);
+    await StatusEvent.create({ applicationId: doc._id, userId: jane._id, status: 'Applied', source: 'manual' });
+    const res = await as(bob).get(`/api/applications/${doc.id}/events`);
+    expect(res.status).toBe(404);
   });
 });

@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useMatch } from 'react-router-dom';
+import ApplicationDrawer from './ApplicationDrawer';
 import HealthBadge from './HealthBadge';
 import UserMenu from './UserMenu';
 import { useOAuthNotice } from '../hooks/useOAuthNotice';
@@ -12,6 +13,8 @@ const NAV = [
 
 export default function Layout() {
   useOAuthNotice();
+  // The board needs the width for seven columns.
+  const wide = Boolean(useMatch('/board'));
 
   return (
     <div className="min-h-screen">
@@ -37,9 +40,10 @@ export default function Layout() {
           <UserMenu />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">
+      <main className={`mx-auto px-4 py-8 ${wide ? 'max-w-[110rem]' : 'max-w-6xl'}`}>
         <Outlet />
       </main>
+      <ApplicationDrawer />
     </div>
   );
 }

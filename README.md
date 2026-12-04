@@ -2,7 +2,7 @@
 
 Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only). Emails are classified with free keyword rules by default, or with Claude if you add an Anthropic API key.
 
-> **Status:** Milestones 1, 2, 3 and 5 done: Google sign-in, applications CRUD with table view, and **Gmail auto-import** (Sync now + every 6 hours). The Kanban board and history drawer (Milestone 4), dashboard/settings (6) and polish/deployment (7) are still to come.
+> **Status:** Milestones 1–5 done: Google sign-in, applications CRUD with table view, **Kanban board with drag-and-drop and a detail drawer with status history**, and **Gmail auto-import** (Sync now + every 6 hours). Dashboard/settings (6) and polish/deployment (7) are still to come.
 
 ## How Gmail auto-import works
 
@@ -17,6 +17,11 @@ Track job applications and automatically import application updates (confirmatio
 
 Only one sync runs per user at a time (atomic lock on the user document; a lock older than 30 minutes is treated as abandoned). The scheduler (`SYNC_CRON`, default every 6 hours) must run in a single API process: set `SYNC_CRON_ENABLED=false` on any additional instances.
 
+## Board and details
+
+- **Board** (`/board`, the default page): one column per status. Drag a card to another column to change its status; the card moves immediately and snaps back with an error toast if the server rejects the change. Keyboard: Tab to a card, **Space** to pick it up, arrow keys to move, **Space** to drop, **Escape** to cancel; **Enter** opens it. Search and a "Needs review only" filter narrow the cards.
+- **Detail drawer**: click a card (or a company name in the table) to open it. The URL gets `?app=<id>`, so it can be linked and survives a refresh. It has a status picker, **Mark as reviewed** for Gmail imports, delete, the status history (with the subject and summary of the emails that caused each change), and an edit form for every other field. Saving sends only the fields you changed, so a status changed elsewhere is never overwritten.
+
 ## API (so far)
 
 | Method | Endpoint | Purpose |
@@ -29,8 +34,11 @@ Only one sync runs per user at a time (atomic lock on the user document; a lock 
 | DELETE | `/api/auth/gmail` | Revoke the Google token and delete it |
 | GET | `/api/applications` | List the user's applications (filters below) |
 | POST | `/api/applications` | Create a manual application (writes an initial `StatusEvent`) |
+| GET | `/api/applications/board` | Every application for the Kanban board, most recently updated first: `{ items, truncated }` (capped at 1,000) |
 | GET | `/api/applications/:id` | Read one application |
 | PATCH | `/api/applications/:id` | Update fields; a status change writes a `StatusEvent` |
+| PATCH | `/api/applications/:id/status` | Change status (`{ status }`) and write a manual `StatusEvent`; no event if unchanged. Manual moves may go in any direction |
+| GET | `/api/applications/:id/events` | Status timeline, newest first (Gmail events include the email subject and summary) |
 | DELETE | `/api/applications/:id` | Delete an application and its status events |
 | POST | `/api/sync/gmail` | Run a Gmail sync now; returns `{ scanned, newEmails, created, updated, skipped, errors }` (rate-limited, 409 if one is already running) |
 | GET | `/api/sync/status` | Last sync time, whether a sync is running, and the latest result |
