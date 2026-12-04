@@ -14,12 +14,13 @@ import toast from 'react-hot-toast';
 import { useBoard, useChangeStatus } from '../api/applications';
 import { getErrorMessage } from '../api/client';
 import ApplicationFormModal from '../components/ApplicationFormModal';
-import { NeedsReviewBadge, SourceBadge } from '../components/Badges';
+import { FollowUpBadge, NeedsReviewBadge, SourceBadge } from '../components/Badges';
 import Spinner from '../components/Spinner';
 import { useAppDrawer } from '../hooks/useAppDrawer';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { STATUSES } from '../lib/constants';
 import { daysAgoLabel } from '../lib/format';
+import { isFollowUpDue, useFollowUpDays } from '../lib/followUps';
 
 const COLUMN_ACCENT = {
   Applied: 'border-t-sky-400',
@@ -32,6 +33,7 @@ const COLUMN_ACCENT = {
 };
 
 function CardContent({ app }) {
+  const followUpDays = useFollowUpDays();
   return (
     <>
       <p className="font-medium text-slate-900">{app.company}</p>
@@ -39,6 +41,7 @@ function CardContent({ app }) {
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <SourceBadge source={app.source} />
         {app.needsReview && <NeedsReviewBadge />}
+        {isFollowUpDue(app, followUpDays) && <FollowUpBadge days={followUpDays} />}
         <span className="ml-auto text-xs text-slate-400">{daysAgoLabel(app.appliedAt)}</span>
       </div>
     </>

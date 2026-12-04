@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useApplications, useDeleteApplication, useUpdateApplication } from '../api/applications';
-import { getErrorMessage } from '../api/client';
-import { NeedsReviewBadge, SourceBadge, StatusBadge } from '../components/Badges';
+import { api, getErrorMessage } from '../api/client';
+import { FollowUpBadge, NeedsReviewBadge, SourceBadge, StatusBadge } from '../components/Badges';
+import { isFollowUpDue, useFollowUpDays } from '../lib/followUps';
 import ApplicationFormModal from '../components/ApplicationFormModal';
 import { useAppDrawer } from '../hooks/useAppDrawer';
 import Spinner from '../components/Spinner';
@@ -91,6 +92,7 @@ export default function ApplicationsPage() {
   const debouncedSearch = useDebouncedValue(search);
   const [editing, setEditing] = useState(null); // null | 'new' | application
   const { open: openDrawer } = useAppDrawer();
+  const followUpDays = useFollowUpDays();
 
   useEffect(() => {
     if (debouncedSearch.trim() !== state.q) update({ q: debouncedSearch.trim() });
@@ -130,6 +132,13 @@ export default function ApplicationsPage() {
     });
   }
 
+  // Same filters and sort as the table, without paging.
+  const exportParams = new URLSearchParams(
+    Object.entries({ q: state.q, status: state.status, source: state.source, from: state.from, to: state.to, sort: state.sort })
+      .filter(([, v]) => v),
+  );
+  const exportHref = `${api.defaults.baseURL}/applications/export.csv${exportParams.size ? `?${exportParams}` : ''}`;
+
   function clearFilters() {
     setSearch('');
     update(Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])));
@@ -138,7 +147,14 @@ export default function ApplicationsPage() {
   return (
     <section>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
+        <h1 className="mr-auto text-2xl font-semibold tracking-tight">Applications</h1>
+        <a
+          href={exportHref}
+          download
+          className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          Export CSV
+        </a>
         <button
           type="button"
           onClick={() => setEditing('new')}
@@ -261,6 +277,7 @@ export default function ApplicationsPage() {
                           >
                             {a.company}
                           </button>
+                          {isFollowUpDue(a, followUpDays) && <FollowUpBadge days={followUpDays} />}
                           {a.needsReview && (
                             <>
                               <NeedsReviewBadge />

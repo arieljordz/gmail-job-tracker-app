@@ -7,6 +7,8 @@ import healthRouter from './routes/health.js';
 import { createAuthRouter } from './routes/auth.js';
 import applicationsRouter from './routes/applications.js';
 import { createSyncRouter } from './routes/sync.js';
+import statsRouter from './routes/stats.js';
+import { createAccountRouter } from './routes/account.js';
 import { googleAuth as defaultGoogleAuth } from './services/googleAuth.js';
 import { createGmailSync } from './services/gmailSync.js';
 import { originCheck } from './middleware/originCheck.js';
@@ -45,6 +47,8 @@ export function createApp({ googleAuth = defaultGoogleAuth, gmailSync = createGm
   app.use('/api/auth', createAuthRouter({ googleAuth, limits: allLimits }));
   app.use('/api/applications', applicationsRouter);
   app.use('/api/sync', createSyncRouter({ gmailSync, limits: allLimits }));
+  app.use('/api/stats', statsRouter);
+  app.use('/api/account', createAccountRouter({ googleAuth, limits: allLimits }));
 
   app.use(notFound);
   app.use(errorHandler);

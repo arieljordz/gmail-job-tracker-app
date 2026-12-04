@@ -2,7 +2,7 @@
 
 Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only). Emails are classified with free keyword rules by default, or with Claude if you add an Anthropic API key.
 
-> **Status:** Milestones 1–5 done: Google sign-in, applications CRUD with table view, **Kanban board with drag-and-drop and a detail drawer with status history**, and **Gmail auto-import** (Sync now + every 6 hours). Dashboard/settings (6) and polish/deployment (7) are still to come.
+> **Status:** Milestones 1–6 done: Google sign-in, applications CRUD with table view and CSV export, Kanban board with drag-and-drop and a detail drawer with status history, **Gmail auto-import** (Sync now + every 6 hours), and the **dashboard, follow-up reminders and account settings**. Polish and deployment (Milestone 7) is still to come.
 
 ## How Gmail auto-import works
 
@@ -21,6 +21,14 @@ Only one sync runs per user at a time (atomic lock on the user document; a lock 
 
 - **Board** (`/board`, the default page): one column per status. Drag a card to another column to change its status; the card moves immediately and snaps back with an error toast if the server rejects the change. Keyboard: Tab to a card, **Space** to pick it up, arrow keys to move, **Space** to drop, **Escape** to cancel; **Enter** opens it. Search and a "Needs review only" filter narrow the cards.
 - **Detail drawer**: click a card (or a company name in the table) to open it. The URL gets `?app=<id>`, so it can be linked and survives a refresh. It has a status picker, **Mark as reviewed** for Gmail imports, delete, the status history (with the subject and summary of the emails that caused each change), and an edit form for every other field. Saving sends only the fields you changed, so a status changed elsewhere is never overwritten.
+
+## Dashboard, follow-ups and settings
+
+- **Dashboard** (`/dashboard`): total applications, response rate, applications in progress, follow-ups due, applications per week (last 12 weeks, by applied date, weeks start Monday UTC), and counts by status and by source.
+- **Response rate** is the spec's definition: applications whose status is beyond **Applied** (Screening, Assessment, Interview, Offer, Rejected *and* Withdrawn) divided by all applications.
+- **Follow-ups**: an application still at **Applied** whose last update (any change, including a Gmail import) is older than *N* days gets a "Follow up" badge on the board and in the table, and is listed on the dashboard. *N* defaults to 14 and is set in **Settings → Follow-up reminders**.
+- **CSV export**: **Export CSV** on the Applications page downloads every application matching the current filters and sort (up to 10,000). Cells starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets don't run them as formulas.
+- **Delete my account and data** (Settings): after typing `DELETE`, revokes the Google token and deletes all of your applications, status events, processed-email records and your user record, then signs you out. Refused with 409 while a Gmail sync is running.
 
 ## API (so far)
 
@@ -42,6 +50,10 @@ Only one sync runs per user at a time (atomic lock on the user document; a lock 
 | DELETE | `/api/applications/:id` | Delete an application and its status events |
 | POST | `/api/sync/gmail` | Run a Gmail sync now; returns `{ scanned, newEmails, created, updated, skipped, errors }` (rate-limited, 409 if one is already running) |
 | GET | `/api/sync/status` | Last sync time, whether a sync is running, and the latest result |
+| GET | `/api/stats` | Dashboard data: `{ total, byStatus, responded, responseRate, needsReview, perWeek, bySource, followUps }` |
+| GET | `/api/applications/export.csv` | CSV download; same query parameters as `GET /api/applications` (paging ignored) |
+| PATCH | `/api/account/settings` | Update settings: `{ followUpDays }` (1–365) |
+| DELETE | `/api/account` | Body `{ "confirm": "DELETE" }`. Revoke Google access and delete all of the user's data (rate-limited) |
 
 `GET /api/applications` query parameters (all optional, validated with Zod):
 

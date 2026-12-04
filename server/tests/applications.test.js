@@ -375,3 +375,40 @@ describe('GET /api/applications/:id/events', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('GET /api/applications/export.csv', () => {
+  it('exports the filtered, sorted applications as CSV with a download filename', async () => {
+    await seed(jane, [
+      { company: 'Beta', status: 'Interview', appliedAt: new Date('2026-11-02T00:00:00Z'), tags: ['remote', 'fintech'] },
+      { company: 'Alpha', status: 'Applied', notes: 'Line one\nsaid "hi", ok' },
+      { company: 'Gamma', status: 'Rejected' },
+    ]);
+    await seed(bob, [{ company: 'Bobs' }]);
+
+    const res = await as(jane).get('/api/applications/export.csv?status=Applied,Interview&sort=company');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/csv/);
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="job-applications-\d{4}-\d{2}-\d{2}\.csv"$/);
+
+    const text = res.text.replace(/^\uFEFF/, '');
+    const lines = text.trimEnd().split('\r\n');
+    expect(lines[0]).toMatch(/^Company,Role,Status,Source,Applied on,/);
+    expect(text).toContain('"Line one\nsaid ""hi"", ok"');
+    expect(text).not.toContain('Gamma');
+    expect(text).not.toContain('Bobs');
+    expect(text.indexOf('Alpha')).toBeLessThan(text.indexOf('Beta'));
+    expect(text).toContain('Beta,Engineer,Interview,Other,2026-11-02');
+    expect(text).toContain('remote; fintech');
+  });
+
+  it('neutralises spreadsheet formulas in cell values', async () => {
+    await seed(jane, [{ company: '=HYPERLINK("http://evil")', role: '+cmd' }]);
+    const res = await as(jane).get('/api/applications/export.csv');
+    expect(res.text).toContain(`"'=HYPERLINK(""http://evil"")",'+cmd`);
+  });
+
+  it('requires a session and validates filters', async () => {
+    expect((await request(app).get('/api/applications/export.csv')).status).toBe(401);
+    expect((await as(jane).get('/api/applications/export.csv?status=Hired')).status).toBe(400);
+  });
+});

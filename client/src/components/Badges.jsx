@@ -27,3 +27,17 @@ export function NeedsReviewBadge() {
     </span>
   );
 }
+
+export function FollowUpBadge({ days }) {
+  return (
+    <span
+      title={`Still Applied with no update for over ${days} days`}
+      className="inline-flex items-center gap-1 rounded-md bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800"
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3 w-3" fill="currentColor">
+        <path d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-12.25a.75.75 0 0 0-1.5 0V10c0 .2.08.39.22.53l2.5 2.5a.75.75 0 1 0 1.06-1.06l-2.28-2.28V5.75Z" />
+      </svg>
+      Follow up
+    </span>
+  );
+}

@@ -23,8 +23,9 @@ async function recordStatusEvent(userId, application, { source = 'manual', date 
   });
 }
 
-export async function listApplications(userId, query) {
-  const { status, source, q, from, to, toExclusive, needsReview, sort, page, limit } = query;
+/** $match + sort stages shared by the table list and the CSV export. */
+function filteredSortedStages(userId, query) {
+  const { status, source, q, from, to, toExclusive, needsReview, sort } = query;
 
   const match = { userId: oid(userId) };
   if (status?.length) match.status = { $in: status };
@@ -45,7 +46,7 @@ export async function listApplications(userId, query) {
   // Status sorts by pipeline order, not alphabetically.
   const sortKey = field === 'status' ? '_statusRank' : field;
 
-  const pipeline = [
+  return [
     { $match: match },
     ...(field === 'status'
       ? [
@@ -62,6 +63,13 @@ export async function listApplications(userId, query) {
         ]
       : []),
     { $sort: { [sortKey]: direction, _id: direction } },
+  ];
+}
+
+export async function listApplications(userId, query) {
+  const { page, limit } = query;
+  const pipeline = [
+    ...filteredSortedStages(userId, query),
     {
       $facet: {
         items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
@@ -137,4 +145,15 @@ export async function listStatusEvents(userId, id) {
   if (!(await Application.exists({ _id: id, userId }))) throw notFound();
   const events = await StatusEvent.find({ applicationId: id, userId }).sort({ date: -1, createdAt: -1, _id: -1 }).lean();
   return events.map(toStatusEventDTO);
+}
+
+/** Upper bound for one CSV export. */
+export const EXPORT_LIMIT = 10_000;
+
+/** Every application matching the table's filters and sort (no paging), for CSV export. */
+export async function exportApplications(userId, query) {
+  const docs = await Application.aggregate([...filteredSortedStages(userId, query), { $limit: EXPORT_LIMIT }]).collation(
+    CASE_INSENSITIVE,
+  );
+  return docs.map(toApplicationDTO);
 }

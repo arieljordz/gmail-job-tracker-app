@@ -18,6 +18,7 @@ router.get('/', validate({ query: listApplicationsQuery }), applications.list);
 router.post('/', validate({ body: createApplicationBody }), applications.create);
 // Before /:id so "board" isn't read as an id.
 router.get('/board', applications.board);
+router.get('/export.csv', validate({ query: listApplicationsQuery }), applications.exportCsv);
 router.get('/:id', validate({ params: objectIdParams }), applications.get);
 router.patch('/:id', validate({ params: objectIdParams, body: updateApplicationBody }), applications.update);
 router.patch('/:id/status', validate({ params: objectIdParams, body: changeStatusBody }), applications.changeStatus);

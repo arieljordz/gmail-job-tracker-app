@@ -18,7 +18,7 @@ const EXCLUDE = '-category:promotions -category:social';
 
 /** Incremental syncs re-read a small overlap to tolerate clock skew; duplicates are skipped. */
 const INCREMENTAL_OVERLAP_MS = 60 * 60 * 1000;
-const LOCK_TTL_MS = 30 * 60 * 1000;
+export const LOCK_TTL_MS = 30 * 60 * 1000;
 
 function log(...args) {
   if (!isTest) console.log('[sync]', ...args);

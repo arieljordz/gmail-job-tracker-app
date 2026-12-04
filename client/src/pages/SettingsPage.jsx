@@ -1,3 +1,5 @@
+import DeleteAccountCard from '../components/DeleteAccountCard';
+import FollowUpSettingsCard from '../components/FollowUpSettingsCard';
 import GmailConnectionCard from '../components/GmailConnectionCard';
 import SyncCard from '../components/SyncCard';
 
@@ -7,9 +9,8 @@ export default function SettingsPage() {
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
       <GmailConnectionCard />
       <SyncCard />
-      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
-        Follow-up reminders and account deletion are coming in Milestone 6.
-      </div>
+      <FollowUpSettingsCard />
+      <DeleteAccountCard />
     </section>
   );
 }
