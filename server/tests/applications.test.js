@@ -1,0 +1,284 @@
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { Application } from '../src/models/Application.js';
+import { StatusEvent } from '../src/models/StatusEvent.js';
+import { User } from '../src/models/User.js';
+import { signSession } from '../src/services/session.js';
+import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memoryDb.js';
+
+const ORIGIN = 'http://localhost:5173';
+const app = createApp();
+
+let jane;
+let bob;
+
+/** Supertest request with the user's session cookie and a same-origin header. */
+const as = (user) => ({
+  get: (url) => request(app).get(url).set('Cookie', `session=${signSession(user._id)}`),
+  post: (url) => request(app).post(url).set('Cookie', `session=${signSession(user._id)}`).set('Origin', ORIGIN),
+  patch: (url) => request(app).patch(url).set('Cookie', `session=${signSession(user._id)}`).set('Origin', ORIGIN),
+  delete: (url) => request(app).delete(url).set('Cookie', `session=${signSession(user._id)}`).set('Origin', ORIGIN),
+});
+
+const valid = (overrides = {}) => ({
+  company: 'Acme Corp',
+  role: 'Backend Engineer',
+  source: 'LinkedIn',
+  appliedAt: '2026-11-02',
+  ...overrides,
+});
+
+async function seed(user, docs) {
+  return Application.insertMany(docs.map((d) => ({ role: 'Engineer', ...d, userId: user._id })));
+}
+
+beforeAll(startMemoryDb, 120_000);
+afterAll(stopMemoryDb);
+beforeEach(async () => {
+  await clearMemoryDb();
+  [jane, bob] = await User.create([
+    { googleId: 'g-jane', email: 'jane@example.com' },
+    { googleId: 'g-bob', email: 'bob@example.com' },
+  ]);
+});
+
+describe('authentication', () => {
+  it.each([
+    ['get', '/api/applications'],
+    ['post', '/api/applications'],
+    ['get', '/api/applications/64b000000000000000000000'],
+    ['patch', '/api/applications/64b000000000000000000000'],
+    ['delete', '/api/applications/64b000000000000000000000'],
+  ])('%s %s requires a session', async (method, url) => {
+    const res = await request(app)[method](url).set('Origin', ORIGIN);
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('POST /api/applications', () => {
+  it('creates a manual application with defaults and an initial status event', async () => {
+    const res = await as(jane).post('/api/applications').send(valid());
+
+    expect(res.status).toBe(201);
+    expect(res.body.application).toMatchObject({
+      company: 'Acme Corp',
+      role: 'Backend Engineer',
+      source: 'LinkedIn',
+      status: 'Applied',
+      origin: 'manual',
+      needsReview: false,
+      tags: [],
+      salary: { min: null, max: null, currency: '' },
+      appliedAt: '2026-11-02T00:00:00.000Z',
+    });
+
+    const events = await StatusEvent.find({ applicationId: res.body.application.id }).lean();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ status: 'Applied', source: 'manual' });
+    expect(events[0].userId.toString()).toBe(jane._id.toString());
+  });
+
+  it('ignores attempts to set userId, origin or needsReview', async () => {
+    const res = await as(jane)
+      .post('/api/applications')
+      .send(valid({ userId: bob._id.toString(), origin: 'gmail', needsReview: true }));
+
+    expect(res.status).toBe(201);
+    const stored = await Application.findById(res.body.application.id).lean();
+    expect(stored.userId.toString()).toBe(jane._id.toString());
+    expect(stored.origin).toBe('manual');
+    expect(stored.needsReview).toBe(false);
+  });
+
+  it('normalises salary, contact and tags', async () => {
+    const res = await as(jane)
+      .post('/api/applications')
+      .send(
+        valid({
+          salary: { min: '5000', max: 7000, currency: 'sgd' },
+          contact: { name: 'Pat', email: 'Pat@Acme.com' },
+          tags: ['remote', 'Remote', ' fintech '],
+          followUpAt: '',
+        }),
+      );
+
+    expect(res.status).toBe(201);
+    expect(res.body.application).toMatchObject({
+      salary: { min: 5000, max: 7000, currency: 'SGD' },
+      contact: { name: 'Pat', email: 'pat@acme.com' },
+      tags: ['Remote', 'fintech'],
+      followUpAt: null,
+    });
+  });
+
+  it.each([
+    ['missing company', { company: '' }],
+    ['missing role', { role: undefined }],
+    ['unknown status', { status: 'Ghosted' }],
+    ['unknown source', { source: 'Craigslist' }],
+    ['non-http job URL', { jobUrl: 'javascript:alert(1)' }],
+    ['invalid contact email', { contact: { email: 'nope' } }],
+    ['salary min above max', { salary: { min: 9000, max: 5000 } }],
+    ['bad currency', { salary: { currency: 'DOLLARS' } }],
+    ['invalid date', { appliedAt: 'not-a-date' }],
+  ])('rejects %s with VALIDATION_ERROR', async (_label, overrides) => {
+    const res = await as(jane).post('/api/applications').send(valid(overrides));
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(await Application.countDocuments()).toBe(0);
+  });
+
+  it('is blocked from a foreign origin', async () => {
+    const res = await as(jane).post('/api/applications').set('Origin', 'https://evil.example').send(valid());
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('GET /api/applications', () => {
+  beforeEach(async () => {
+    await seed(jane, [
+      { company: 'Acme', role: 'Backend Engineer', status: 'Applied', source: 'LinkedIn', appliedAt: new Date('2026-10-01') },
+      { company: 'beta labs', role: 'Data Analyst', status: 'Interview', source: 'Indeed', appliedAt: new Date('2026-10-15') },
+      { company: 'Cobalt', role: 'Frontend (React) Dev', status: 'Rejected', source: 'Referral', appliedAt: new Date('2026-11-01T18:30:00Z'), notes: 'met at meetup' },
+      { company: 'Delta', role: 'Platform Engineer', status: 'Offer', source: 'LinkedIn', appliedAt: new Date('2026-11-20'), tags: ['remote'], needsReview: true, origin: 'gmail' },
+    ]);
+    await seed(bob, [{ company: 'Acme', role: "Bob's job", status: 'Applied', source: 'LinkedIn' }]);
+  });
+
+  const companies = (res) => res.body.items.map((a) => a.company);
+
+  it("returns only the signed-in user's applications, newest applied first", async () => {
+    const res = await as(jane).get('/api/applications');
+    expect(res.status).toBe(200);
+    expect(companies(res)).toEqual(['Delta', 'Cobalt', 'beta labs', 'Acme']);
+    expect(res.body).toMatchObject({ page: 1, limit: 20, total: 4, totalPages: 1 });
+    expect(JSON.stringify(res.body)).not.toContain("Bob's job");
+  });
+
+  it('filters by one or several statuses', async () => {
+    expect(companies(await as(jane).get('/api/applications?status=Offer'))).toEqual(['Delta']);
+    const multi = await as(jane).get('/api/applications?status=Applied,Interview&sort=company');
+    expect(companies(multi)).toEqual(['Acme', 'beta labs']);
+    const repeated = await as(jane).get('/api/applications?status=Applied&status=Rejected&sort=company');
+    expect(companies(repeated)).toEqual(['Acme', 'Cobalt']);
+  });
+
+  it('filters by source and needsReview', async () => {
+    expect(companies(await as(jane).get('/api/applications?source=LinkedIn&sort=company'))).toEqual(['Acme', 'Delta']);
+    expect(companies(await as(jane).get('/api/applications?needsReview=true'))).toEqual(['Delta']);
+  });
+
+  it('searches company, role, notes and tags case-insensitively, treating regex characters literally', async () => {
+    expect(companies(await as(jane).get('/api/applications?q=BETA'))).toEqual(['beta labs']);
+    expect(companies(await as(jane).get('/api/applications?q=meetup'))).toEqual(['Cobalt']);
+    expect(companies(await as(jane).get('/api/applications?q=remote'))).toEqual(['Delta']);
+    expect(companies(await as(jane).get(`/api/applications?q=${encodeURIComponent('(React)')}`))).toEqual(['Cobalt']);
+    expect(companies(await as(jane).get('/api/applications?q=.*'))).toEqual([]);
+  });
+
+  it('filters by an inclusive applied-date range', async () => {
+    const res = await as(jane).get('/api/applications?from=2026-10-15&to=2026-11-01&sort=appliedAt');
+    expect(companies(res)).toEqual(['beta labs', 'Cobalt']);
+  });
+
+  it('sorts company case-insensitively and status by pipeline order', async () => {
+    expect(companies(await as(jane).get('/api/applications?sort=company'))).toEqual(['Acme', 'beta labs', 'Cobalt', 'Delta']);
+    expect(companies(await as(jane).get('/api/applications?sort=status'))).toEqual(['Acme', 'beta labs', 'Delta', 'Cobalt']);
+    expect(companies(await as(jane).get('/api/applications?sort=-status'))).toEqual(['Cobalt', 'Delta', 'beta labs', 'Acme']);
+  });
+
+  it('paginates', async () => {
+    const page2 = await as(jane).get('/api/applications?sort=company&limit=3&page=2');
+    expect(companies(page2)).toEqual(['Delta']);
+    expect(page2.body).toMatchObject({ page: 2, limit: 3, total: 4, totalPages: 2 });
+  });
+
+  it.each([
+    ['unknown sort field', 'sort=userId'],
+    ['limit above 100', 'limit=500'],
+    ['invalid status filter', 'status=Ghosted'],
+    ['from after to', 'from=2026-12-01&to=2026-01-01'],
+  ])('rejects %s', async (_label, qs) => {
+    const res = await as(jane).get(`/api/applications?${qs}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('GET/PATCH/DELETE /api/applications/:id', () => {
+  let janesApp;
+
+  beforeEach(async () => {
+    const res = await as(jane).post('/api/applications').send(valid());
+    janesApp = res.body.application;
+  });
+
+  it('reads an application', async () => {
+    const res = await as(jane).get(`/api/applications/${janesApp.id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.application.company).toBe('Acme Corp');
+  });
+
+  it('returns 400 for a malformed id', async () => {
+    const res = await as(jane).get('/api/applications/not-an-id');
+    expect(res.status).toBe(400);
+  });
+
+  it('updates fields without creating a status event when status is unchanged', async () => {
+    const res = await as(jane).patch(`/api/applications/${janesApp.id}`).send({ notes: 'Follow up Monday', location: 'Remote' });
+    expect(res.status).toBe(200);
+    expect(res.body.application).toMatchObject({ notes: 'Follow up Monday', location: 'Remote', company: 'Acme Corp' });
+    expect(await StatusEvent.countDocuments({ applicationId: janesApp.id })).toBe(1);
+  });
+
+  it('records a status event when status changes', async () => {
+    await as(jane).patch(`/api/applications/${janesApp.id}`).send({ status: 'Interview' });
+    await as(jane).patch(`/api/applications/${janesApp.id}`).send({ status: 'Interview', notes: 'same status' });
+
+    const events = await StatusEvent.find({ applicationId: janesApp.id }).sort({ createdAt: 1 }).lean();
+    expect(events.map((e) => e.status)).toEqual(['Applied', 'Interview']);
+  });
+
+  it('can clear needsReview', async () => {
+    await Application.updateOne({ _id: janesApp.id }, { needsReview: true });
+    const res = await as(jane).patch(`/api/applications/${janesApp.id}`).send({ needsReview: false });
+    expect(res.body.application.needsReview).toBe(false);
+  });
+
+  it('rejects an empty or invalid update', async () => {
+    expect((await as(jane).patch(`/api/applications/${janesApp.id}`).send({})).status).toBe(400);
+    expect((await as(jane).patch(`/api/applications/${janesApp.id}`).send({ status: 'Hired' })).status).toBe(400);
+    expect((await as(jane).patch(`/api/applications/${janesApp.id}`).send({ company: '' })).status).toBe(400);
+  });
+
+  it('deletes the application and its status events', async () => {
+    const res = await as(jane).delete(`/api/applications/${janesApp.id}`);
+    expect(res.status).toBe(204);
+    expect(await Application.countDocuments()).toBe(0);
+    expect(await StatusEvent.countDocuments()).toBe(0);
+    expect((await as(jane).get(`/api/applications/${janesApp.id}`)).status).toBe(404);
+  });
+
+  describe("another user's application", () => {
+    it('cannot be read', async () => {
+      const res = await as(bob).get(`/api/applications/${janesApp.id}`);
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    });
+
+    it('cannot be updated', async () => {
+      const res = await as(bob).patch(`/api/applications/${janesApp.id}`).send({ status: 'Rejected', notes: 'hacked' });
+      expect(res.status).toBe(404);
+      const stored = await Application.findById(janesApp.id).lean();
+      expect(stored).toMatchObject({ status: 'Applied', notes: '' });
+      expect(await StatusEvent.countDocuments({ userId: bob._id })).toBe(0);
+    });
+
+    it('cannot be deleted', async () => {
+      const res = await as(bob).delete(`/api/applications/${janesApp.id}`);
+      expect(res.status).toBe(404);
+      expect(await Application.countDocuments()).toBe(1);
+      expect(await StatusEvent.countDocuments()).toBe(1);
+    });
+  });
+});

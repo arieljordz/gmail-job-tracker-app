@@ -3,6 +3,7 @@ import Layout from './components/Layout';
 import RequireAuth from './components/RequireAuth';
 import LoginPage from './pages/LoginPage';
 import SettingsPage from './pages/SettingsPage';
+import ApplicationsPage from './pages/ApplicationsPage';
 import PlaceholderPage from './pages/PlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
 
@@ -17,10 +18,7 @@ export default function App() {
             path="board"
             element={<PlaceholderPage title="Board" milestone={4} description="Kanban board with a column per status." />}
           />
-          <Route
-            path="applications"
-            element={<PlaceholderPage title="Applications" milestone={3} description="Sortable, filterable table of applications." />}
-          />
+          <Route path="applications" element={<ApplicationsPage />} />
           <Route
             path="dashboard"
             element={<PlaceholderPage title="Dashboard" milestone={6} description="Totals, response rate and weekly charts." />}

@@ -2,7 +2,7 @@
 
 Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only) and Claude for email classification.
 
-> **Status:** Milestone 2 (Authentication) — Google sign-in, JWT cookie sessions, encrypted refresh-token storage, Gmail disconnect. CRUD, Kanban, Gmail sync and dashboards arrive in later milestones.
+> **Status:** Milestone 3 (Applications CRUD) — Google sign-in, JWT cookie sessions, encrypted refresh-token storage, applications API, table view and add/edit form. Kanban, Gmail sync and dashboards arrive in later milestones.
 
 ## API (so far)
 
@@ -14,6 +14,25 @@ Track job applications and automatically import application updates (confirmatio
 | GET | `/api/auth/me` | Current user (`401` when signed out) |
 | POST | `/api/auth/logout` | Clear the session cookie |
 | DELETE | `/api/auth/gmail` | Revoke the Google token and delete it |
+| GET | `/api/applications` | List the user's applications (filters below) |
+| POST | `/api/applications` | Create a manual application (writes an initial `StatusEvent`) |
+| GET | `/api/applications/:id` | Read one application |
+| PATCH | `/api/applications/:id` | Update fields; a status change writes a `StatusEvent` |
+| DELETE | `/api/applications/:id` | Delete an application and its status events |
+
+`GET /api/applications` query parameters (all optional, validated with Zod):
+
+| Param | Example | Notes |
+|---|---|---|
+| `status` | `Applied,Interview` | One or more statuses (comma-separated or repeated) |
+| `source` | `LinkedIn` | One or more sources |
+| `q` | `stripe` | Case-insensitive text search over company, role, location, notes, tags, contact name |
+| `from`, `to` | `2026-11-01` | Applied-date range, inclusive (date-only values are whole UTC days) |
+| `needsReview` | `true` | Only Gmail imports awaiting review |
+| `sort` | `-appliedAt` | `appliedAt`, `company`, `role`, `status` (pipeline order), `source`, `createdAt`, `updatedAt`; `-` = descending |
+| `page`, `limit` | `2`, `20` | `limit` max 100 |
+
+Response: `{ items, page, limit, total, totalPages }`. Every query is scoped to the signed-in user; another user's application id returns `404`.
 
 State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Referer`) matching `CLIENT_URL`; others get `403 FORBIDDEN_ORIGIN`. OAuth and disconnect routes are rate-limited to 30 requests per 15 minutes per IP.
 

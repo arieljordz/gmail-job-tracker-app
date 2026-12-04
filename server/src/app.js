@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { env, isProduction } from './config/env.js';
 import healthRouter from './routes/health.js';
 import { createAuthRouter } from './routes/auth.js';
+import applicationsRouter from './routes/applications.js';
 import { googleAuth as defaultGoogleAuth } from './services/googleAuth.js';
 import { originCheck } from './middleware/originCheck.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
@@ -38,6 +39,7 @@ export function createApp({ googleAuth = defaultGoogleAuth, limits = {} } = {}) 
 
   app.use('/api/health', healthRouter);
   app.use('/api/auth', createAuthRouter({ googleAuth, limits: { ...DEFAULT_LIMITS, ...limits } }));
+  app.use('/api/applications', applicationsRouter);
 
   app.use(notFound);
   app.use(errorHandler);
