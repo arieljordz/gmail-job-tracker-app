@@ -9,6 +9,7 @@ import { decrypt } from './crypto.js';
 import { ClassificationError, createEmailClassifier } from './emailClassifier.js';
 import { GmailAuthError, createGmailClient } from './gmailClient.js';
 import { parseGmailMessage } from './gmailParser.js';
+import { createRuleClassifier } from './ruleClassifier.js';
 
 export const SEARCH_TERMS =
   '("thank you for applying" OR "thanks for applying" OR "application received" OR "we received your application" OR "your application" OR "application status" OR "unfortunately" OR "interview" OR "offer letter" OR "assessment")';
@@ -87,15 +88,10 @@ export function createGmailSync({
   now = () => new Date(),
 } = {}) {
   let defaultClassifier;
+  /** Claude when ANTHROPIC_API_KEY is set; otherwise the free keyword rules. */
   function getClassifier() {
     if (classifier) return classifier;
-    if (!env.ANTHROPIC_API_KEY) {
-      throw new AppError('Email classification is not configured: set ANTHROPIC_API_KEY on the server.', {
-        status: 503,
-        code: 'ANTHROPIC_NOT_CONFIGURED',
-      });
-    }
-    defaultClassifier ??= createEmailClassifier();
+    defaultClassifier ??= env.ANTHROPIC_API_KEY ? createEmailClassifier() : createRuleClassifier();
     return defaultClassifier;
   }
 
@@ -231,7 +227,7 @@ export function createGmailSync({
     }
 
     if (fatal) throw toAppError(fatal);
-    log(`user ${userId} (${trigger}):`, JSON.stringify(stats));
+    log(`user ${userId} (${trigger}, classifier: ${getClassifier().model}):`, JSON.stringify(stats));
     return stats;
   }
 

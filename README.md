@@ -1,6 +1,6 @@
 # Job Application Tracker
 
-Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only) and Claude for email classification.
+Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only). Emails are classified with free keyword rules by default, or with Claude if you add an Anthropic API key.
 
 > **Status:** Milestones 1, 2, 3 and 5 done: Google sign-in, applications CRUD with table view, and **Gmail auto-import** (Sync now + every 6 hours). The Kanban board and history drawer (Milestone 4), dashboard/settings (6) and polish/deployment (7) are still to come.
 
@@ -9,9 +9,11 @@ Track job applications and automatically import application updates (confirmatio
 1. **Search.** Gmail is searched (read-only) for likely application emails: "thank you for applying", "interview", "unfortunately", "offer letter", and so on, excluding the Promotions and Social tabs. The first sync covers the last `SYNC_HISTORY_DAYS` (180) days; later syncs search from the last successful sync (with a one-hour overlap).
 2. **Skip what's done.** Message ids already recorded in `ProcessedEmail` are skipped, so every email is processed once.
 3. **Read.** Each new message is fetched; the body is extracted (plain text preferred, HTML stripped otherwise) and truncated to 6,000 characters. Bodies are only held in memory and never stored.
-4. **Classify.** Claude (`ANTHROPIC_MODEL`, default `claude-haiku-5-5`) decides whether the email is about one of your applications and extracts company, role and status as JSON. Job alerts, newsletters and cold outreach are ignored. The company comes from the email text, not the sender (Workday, Greenhouse and others send on behalf of employers). At most 5 emails are classified at once.
+4. **Classify.** Each email is checked for whether it is about one of your applications, and company, role and status are extracted. Job alerts and newsletters are ignored. The company comes from the email text first, then the sender (never Workday, Greenhouse, LinkedIn and other platforms that send on behalf of employers). Two classifiers are available:
+   - **Keyword rules (default, free, offline).** Used when `ANTHROPIC_API_KEY` is empty. Recognises common phrasings ("thank you for applying to X", "unfortunately… other candidates", "invite you to an interview", "online assessment", "offer letter"). A sentence that is only hypothetical ("if selected, we will schedule an interview") doesn't move the status. Emails whose company can't be found are skipped. Expect misses on unusual wording, and check new **Needs review** entries.
+   - **Claude (optional, more accurate).** Used when `ANTHROPIC_API_KEY` is set (`ANTHROPIC_MODEL`, default `claude-haiku-5-5`). It also ignores cold recruiter outreach and handles unusual wording. At most 5 emails are classified at once.
 5. **Apply, oldest first.** The email is matched to an existing application by company + role (case-insensitive). If the role is unknown, it matches the company's most recently updated open application. Unmatched emails create a new application marked **Needs review**. Statuses only move forward (Applied → Screening → Assessment → Interview → Offer → Rejected/Withdrawn); whichever of Rejected/Withdrawn comes first is kept. Each email adds a timeline event with its subject and a one-line summary.
-6. **Errors.** Gmail calls retry with exponential backoff on 429/5xx (the Anthropic SDK does the same for Claude). An email Claude's reply can't be parsed for is recorded as `error` and not retried. Emails that failed for transient reasons are retried on the next sync. If Google reports the token revoked, Gmail is marked disconnected.
+6. **Errors.** Gmail calls retry with exponential backoff on 429/5xx (the Anthropic SDK does the same for Claude). An email whose Claude reply can't be parsed is recorded as `error` and not retried. Emails that failed for transient reasons are retried on the next sync. If Google reports the token revoked, Gmail is marked disconnected.
 
 Only one sync runs per user at a time (atomic lock on the user document; a lock older than 30 minutes is treated as abandoned). The scheduler (`SYNC_CRON`, default every 6 hours) must run in a single API process: set `SYNC_CRON_ENABLED=false` on any additional instances.
 
@@ -164,7 +166,7 @@ The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and 
 
 > In Testing mode Google refresh tokens expire after 7 days, so you will need to reconnect Gmail weekly until the app is verified/published.
 
-## Anthropic setup (needed from Milestone 5)
+## Anthropic setup (optional)
 
 1. Sign in at <https://console.anthropic.com/>.
 2. Add billing/credits under **Plans & Billing** if your account has none.
@@ -178,7 +180,7 @@ The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and 
 
 `ANTHROPIC_MODEL` is configurable; the default is `claude-haiku-5-5` (Claude Haiku 5.5: $0.10 / $0.50 per million input/output tokens), which is plenty for classifying short emails. As a rough estimate, a first sync of ~300 candidate emails (up to 6,000 characters each) costs on the order of $0.05–$0.20; later syncs only send new emails. Restart the server after changing `.env`.
 
-Without `ANTHROPIC_API_KEY`, **Sync now** returns a clear "not configured" error and nothing is read.
+Without `ANTHROPIC_API_KEY`, sync uses the free keyword rules instead. The Claude API is billed separately from a Claude Pro/Max subscription (prepaid credits in the Anthropic Console).
 
 ## Security notes
 

@@ -309,11 +309,17 @@ describe('sync API', () => {
     expect(res.body.error.code).toBe('SYNC_IN_PROGRESS');
   });
 
-  it('returns 503 when the Anthropic API key is not configured', async () => {
-    const app = createApp({ gmailSync: createGmailSync({ createGmail: fakeGmail([]).factory }) });
+  it('falls back to the keyword rules when no Anthropic API key is configured', async () => {
+    const app = createApp({ gmailSync: createGmailSync({ createGmail: fakeGmail(allSamples()).factory }) });
     const res = await request(app).post('/api/sync/gmail').set('Origin', ORIGIN).set('Cookie', cookie(jane));
-    expect(res.status).toBe(503);
-    expect(res.body.error.code).toBe('ANTHROPIC_NOT_CONFIGURED');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ newEmails: 4, created: 2, updated: 1, skipped: 1, errors: 0 });
+
+    const apps = await Application.find({ userId: jane._id }).sort({ company: 1 }).lean();
+    expect(apps.map((a) => [a.company, a.role, a.status])).toEqual([
+      ['Globex Corporation', 'Data Analyst', 'Applied'],
+      ['Stripe', 'Backend Engineer', 'Rejected'],
+    ]);
     expect((await User.findById(jane._id).lean()).syncInProgress).toBe(false);
   });
 

@@ -74,6 +74,8 @@ export const updateApplicationBody = z
   .partial()
   .refine((body) => Object.keys(body).length > 0, 'Provide at least one field to update');
 
+export const changeStatusBody = z.object({ status: z.enum(STATUSES) });
+
 // ---- list query -----------------------------------------------------------
 
 /** Accepts `a,b` or repeated `?x=a&x=b`. */
