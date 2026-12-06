@@ -23,6 +23,33 @@ async function recordStatusEvent(userId, application, { source = 'manual', date 
   });
 }
 
+/** Adds `emailCount`: how many Gmail emails the sync has linked to each application. */
+const emailCountStages = [
+  {
+    $lookup: {
+      from: StatusEvent.collection.name,
+      let: { appId: '$_id', userId: '$userId' },
+      pipeline: [
+        {
+          $match: {
+            $expr: { $and: [{ $eq: ['$userId', '$$userId'] }, { $eq: ['$applicationId', '$$appId'] }] },
+            source: 'gmail',
+          },
+        },
+        { $count: 'n' },
+      ],
+      as: '_emails',
+    },
+  },
+  { $addFields: { emailCount: { $ifNull: [{ $first: '$_emails.n' }, 0] } } },
+  { $project: { _emails: 0 } },
+];
+
+const sortsByEmailCount = (query) => query.sort.replace(/^-/, '') === 'emailCount';
+
+/** Count after paging, unless sorting by it already added the count to every row. */
+const emailCountAfterPaging = (query) => (sortsByEmailCount(query) ? [] : emailCountStages);
+
 /** $match + sort stages shared by the table list and the CSV export. */
 function filteredSortedStages(userId, query) {
   const { status, source, q, from, to, toExclusive, needsReview, sort } = query;
@@ -62,6 +89,7 @@ function filteredSortedStages(userId, query) {
           },
         ]
       : []),
+    ...(sortsByEmailCount(query) ? emailCountStages : []),
     { $sort: { [sortKey]: direction, _id: direction } },
   ];
 }
@@ -72,7 +100,7 @@ export async function listApplications(userId, query) {
     ...filteredSortedStages(userId, query),
     {
       $facet: {
-        items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+        items: [{ $skip: (page - 1) * limit }, { $limit: limit }, ...emailCountAfterPaging(query)],
         total: [{ $count: 'count' }],
       },
     },
@@ -152,8 +180,10 @@ export const EXPORT_LIMIT = 10_000;
 
 /** Every application matching the table's filters and sort (no paging), for CSV export. */
 export async function exportApplications(userId, query) {
-  const docs = await Application.aggregate([...filteredSortedStages(userId, query), { $limit: EXPORT_LIMIT }]).collation(
-    CASE_INSENSITIVE,
-  );
+  const docs = await Application.aggregate([
+    ...filteredSortedStages(userId, query),
+    { $limit: EXPORT_LIMIT },
+    ...emailCountAfterPaging(query),
+  ]).collation(CASE_INSENSITIVE);
   return docs.map(toApplicationDTO);
 }

@@ -8,6 +8,7 @@ const CSV_COLUMNS = [
   { header: 'Company', value: (a) => a.company },
   { header: 'Role', value: (a) => a.role },
   { header: 'Status', value: (a) => a.status },
+  { header: 'Emails', value: (a) => a.emailCount ?? 0 },
   { header: 'Source', value: (a) => a.source },
   { header: 'Applied on', value: (a) => day(a.appliedAt) },
   { header: 'Location', value: (a) => a.location },

@@ -62,6 +62,8 @@ export function toApplicationDTO(doc) {
     tags: o.tags ?? [],
     origin: o.origin,
     needsReview: Boolean(o.needsReview),
+    // Only the list and the export compute it; other endpoints leave it out.
+    ...(o.emailCount !== undefined && { emailCount: o.emailCount }),
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
   };

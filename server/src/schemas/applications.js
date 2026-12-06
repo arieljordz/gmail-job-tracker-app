@@ -87,7 +87,7 @@ const listOf = (schema) =>
 
 const dateParam = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date');
 
-export const SORT_FIELDS = ['appliedAt', 'company', 'role', 'status', 'source', 'createdAt', 'updatedAt'];
+export const SORT_FIELDS = ['appliedAt', 'company', 'role', 'status', 'source', 'createdAt', 'updatedAt', 'emailCount'];
 
 export const listApplicationsQuery = z
   .object({

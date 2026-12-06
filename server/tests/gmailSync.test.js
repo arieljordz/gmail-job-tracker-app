@@ -121,6 +121,20 @@ describe('duplicates and incremental sync', () => {
     expect(stats).toMatchObject({ created: 0, updated: 0, skipped: 1 });
     expect(await StatusEvent.countDocuments({ gmailMessageId: 'msg-stripe-applied' })).toBe(1);
   });
+
+  it('counts each synced email once in the applications list, even after repeat syncs', async () => {
+    const { sync } = setup(allSamples());
+    await sync.syncUser(jane._id);
+    await sync.syncUser(jane._id);
+    await ProcessedEmail.deleteMany({});
+    await sync.syncUser(jane._id);
+
+    const res = await request(createApp({ gmailSync: sync })).get('/api/applications?sort=company').set('Cookie', `session=${signSession(jane._id)}`);
+    expect(res.body.items.map((a) => [a.company, a.emailCount])).toEqual([
+      ['Globex Corporation', 1],
+      ['Stripe', 2],
+    ]);
+  });
 });
 
 describe('matching and status progression', () => {

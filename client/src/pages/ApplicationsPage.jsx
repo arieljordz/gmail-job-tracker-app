@@ -17,6 +17,7 @@ const COLUMNS = [
   { key: 'company', label: 'Company', sortable: true },
   { key: 'role', label: 'Role', sortable: true },
   { key: 'status', label: 'Status', sortable: true },
+  { key: 'emailCount', label: 'Emails', sortable: true },
   { key: 'source', label: 'Source', sortable: true },
   { key: 'appliedAt', label: 'Applied', sortable: true },
   { key: 'location', label: 'Location', sortable: false },
@@ -299,6 +300,11 @@ export default function ApplicationsPage() {
                       <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{a.role || <span className="text-slate-500 dark:text-slate-400">—</span>}</td>
                       <td className="px-4 py-3">
                         <StatusBadge status={a.status} />
+                      </td>
+                      <td
+                        className={`px-4 py-3 tabular-nums ${a.emailCount ? 'text-slate-700 dark:text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}
+                      >
+                        {a.emailCount ?? 0}
                       </td>
                       <td className="px-4 py-3">
                         <SourceBadge source={a.source} />

@@ -190,6 +190,60 @@ describe('GET /api/applications', () => {
     expect(companies(await as(jane).get('/api/applications?sort=-status'))).toEqual(['Cobalt', 'Delta', 'beta labs', 'Acme']);
   });
 
+  describe('emailCount', () => {
+    const gmailEvent = (application, n) => ({
+      userId: application.userId,
+      applicationId: application._id,
+      status: application.status,
+      source: 'gmail',
+      gmailMessageId: `msg-${application.company}-${n}`,
+    });
+
+    beforeEach(async () => {
+      const mine = Object.fromEntries((await Application.find({ userId: jane._id })).map((a) => [a.company, a]));
+      const bobsAcme = await Application.findOne({ userId: bob._id });
+      await StatusEvent.create([
+        gmailEvent(mine['beta labs'], 1),
+        gmailEvent(mine['beta labs'], 2),
+        gmailEvent(mine.Delta, 1),
+        // Manual events and other users' emails are not counted.
+        { userId: jane._id, applicationId: mine.Delta._id, status: 'Offer', source: 'manual' },
+        gmailEvent(bobsAcme, 1),
+      ]);
+    });
+
+    const counts = (res) => res.body.items.map((a) => [a.company, a.emailCount]);
+
+    it('counts the Gmail emails linked to each application, 0 for none', async () => {
+      const res = await as(jane).get('/api/applications?sort=company');
+      expect(counts(res)).toEqual([
+        ['Acme', 0],
+        ['beta labs', 2],
+        ['Cobalt', 0],
+        ['Delta', 1],
+      ]);
+    });
+
+    it('sorts by email count in both directions, across pages', async () => {
+      const desc = await as(jane).get('/api/applications?sort=-emailCount&limit=2');
+      expect(counts(desc)).toEqual([
+        ['beta labs', 2],
+        ['Delta', 1],
+      ]);
+      const asc = await as(jane).get('/api/applications?sort=emailCount&limit=2&page=2');
+      expect(counts(asc)).toEqual([
+        ['Delta', 1],
+        ['beta labs', 2],
+      ]);
+    });
+
+    it('is left out of single-application responses', async () => {
+      const [first] = (await as(jane).get('/api/applications')).body.items;
+      const res = await as(jane).get(`/api/applications/${first.id}`);
+      expect(res.body).not.toHaveProperty('emailCount');
+    });
+  });
+
   it('paginates', async () => {
     const page2 = await as(jane).get('/api/applications?sort=company&limit=3&page=2');
     expect(companies(page2)).toEqual(['Delta']);
@@ -384,6 +438,8 @@ describe('GET /api/applications/export.csv', () => {
       { company: 'Gamma', status: 'Rejected' },
     ]);
     await seed(bob, [{ company: 'Bobs' }]);
+    const beta = await Application.findOne({ userId: jane._id, company: 'Beta' });
+    await StatusEvent.create({ userId: jane._id, applicationId: beta._id, status: 'Interview', source: 'gmail', gmailMessageId: 'm1' });
 
     const res = await as(jane).get('/api/applications/export.csv?status=Applied,Interview&sort=company');
     expect(res.status).toBe(200);
@@ -392,12 +448,13 @@ describe('GET /api/applications/export.csv', () => {
 
     const text = res.text.replace(/^\uFEFF/, '');
     const lines = text.trimEnd().split('\r\n');
-    expect(lines[0]).toMatch(/^Company,Role,Status,Source,Applied on,/);
+    expect(lines[0]).toMatch(/^Company,Role,Status,Emails,Source,Applied on,/);
     expect(text).toContain('"Line one\nsaid ""hi"", ok"');
     expect(text).not.toContain('Gamma');
     expect(text).not.toContain('Bobs');
     expect(text.indexOf('Alpha')).toBeLessThan(text.indexOf('Beta'));
-    expect(text).toContain('Beta,Engineer,Interview,Other,2026-11-02');
+    expect(text).toContain('Beta,Engineer,Interview,1,Other,2026-11-02');
+    expect(text).toMatch(/\r\nAlpha,Engineer,Applied,0,/);
     expect(text).toContain('remote; fintech');
   });
 
