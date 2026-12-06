@@ -72,6 +72,23 @@ export function truncate(text, max = MAX_BODY_CHARS) {
   return text.length > max ? text.slice(0, max) : text;
 }
 
+/** Upper bound for an email shown in full in the app. */
+export const MAX_VIEW_CHARS = 50_000;
+
+/** Full plain-text view of one message for display; never persisted. */
+export function toEmailView(message, { maxChars = MAX_VIEW_CHARS } = {}) {
+  const { from, subject, date } = parseGmailMessage(message);
+  const body = extractBody(message.payload);
+  return {
+    from,
+    to: getHeader(message.payload?.headers, 'To'),
+    subject,
+    date,
+    body: truncate(body, maxChars),
+    truncated: body.length > maxChars,
+  };
+}
+
 export function parseGmailMessage(message) {
   const headers = message.payload?.headers ?? [];
   const headerDate = Date.parse(getHeader(headers, 'Date'));

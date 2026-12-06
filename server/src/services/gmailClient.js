@@ -1,6 +1,6 @@
 import { auth, gmail as gmailApi } from '@googleapis/gmail';
 import { env } from '../config/env.js';
-import { withRetry } from './retry.js';
+import { statusOf, withRetry } from './retry.js';
 
 /** The refresh token is no longer valid (revoked, expired, or password changed). */
 export class GmailAuthError extends Error {
@@ -15,6 +15,14 @@ export class GmailApiDisabledError extends Error {
   constructor(message = 'The Gmail API is not enabled in the Google Cloud project') {
     super(message);
     this.name = 'GmailApiDisabledError';
+  }
+}
+
+/** The message no longer exists in the user's mailbox (deleted, or never visible to this account). */
+export class GmailMessageNotFoundError extends Error {
+  constructor(message = 'The Gmail message was not found') {
+    super(message);
+    this.name = 'GmailMessageNotFoundError';
   }
 }
 
@@ -37,6 +45,7 @@ async function call(fn) {
   } catch (err) {
     if (isInvalidGrant(err)) throw new GmailAuthError();
     if (isApiDisabled(err)) throw new GmailApiDisabledError(err.message);
+    if (statusOf(err) === 404) throw new GmailMessageNotFoundError();
     throw err;
   }
 }

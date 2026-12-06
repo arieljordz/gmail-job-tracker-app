@@ -1,6 +1,7 @@
 import { useApplicationEvents } from '../api/applications';
 import { formatEventDate } from '../lib/format';
 import { StatusBadge } from './Badges';
+import EventEmail from './EventEmail';
 import Spinner from './Spinner';
 
 /** Status history, newest first; Gmail-triggered entries show the email's subject and summary. */
@@ -50,6 +51,7 @@ export default function StatusTimeline({ applicationId }) {
               {e.summary && <p className="mt-0.5 text-slate-600 dark:text-slate-400">{e.summary}</p>}
             </div>
           )}
+          {e.source === 'gmail' && e.gmailMessageId && <EventEmail applicationId={applicationId} eventId={e.id} />}
         </li>
       ))}
     </ol>

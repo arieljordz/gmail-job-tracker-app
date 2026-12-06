@@ -45,6 +45,7 @@ Only one sync runs per user at a time (atomic lock on the user document; a lock 
 | PATCH | `/api/applications/:id` | Update fields; a status change writes a `StatusEvent` |
 | PATCH | `/api/applications/:id/status` | Change status (`{ status }`) and write a manual `StatusEvent`; no event if unchanged. Manual moves may go in any direction |
 | GET | `/api/applications/:id/events` | Status timeline, newest first (Gmail events include the email subject and summary) |
+| GET | `/api/applications/:id/events/:eventId/email` | The full email behind a Gmail event, fetched live from Gmail and never stored: `{ email: { from, to, subject, date, body, truncated, gmailUrl } }`. Plain text, capped at 50,000 characters; 60 requests per user per minute |
 | DELETE | `/api/applications/:id` | Delete an application and its status events |
 | POST | `/api/sync/gmail` | Run a Gmail sync now; returns `{ scanned, newEmails, created, updated, skipped, errors }` (rate-limited, 409 if one is already running) |
 | GET | `/api/sync/status` | Last sync time, whether a sync is running, and the latest result |
@@ -280,6 +281,6 @@ Delete the `gmail-job-tracker-app` service, then:
 ## Security notes
 
 - Gmail access is **read-only** (`gmail.readonly`); no send/modify/delete scopes are ever requested.
-- Full email bodies are never stored, only subject, extracted fields and a short summary.
+- Full email bodies are never stored, only subject, extracted fields and a short summary. "Show email" in the timeline fetches the body from Gmail on demand, only for messages already linked to the user's own application, and keeps it in the browser tab's memory only.
 - Google refresh tokens are encrypted at rest with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
 - Never commit any `.env` or `.env.production` (in `server/` or `client/`); all are git-ignored.

@@ -1,4 +1,5 @@
 /** Builders for Gmail API message payloads, a fake Gmail client and a fake classifier. */
+import { GmailMessageNotFoundError } from '../../src/services/gmailClient.js';
 
 export const b64url = (s) => Buffer.from(s, 'utf8').toString('base64url');
 
@@ -125,6 +126,7 @@ export function fakeGmail(messages, { listDelayMs = 0 } = {}) {
       },
       async getMessage(id) {
         state.fetched.push(id);
+        if (!byId.has(id)) throw new GmailMessageNotFoundError();
         return byId.get(id);
       },
     };
