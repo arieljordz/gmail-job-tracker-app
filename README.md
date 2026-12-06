@@ -90,7 +90,6 @@ State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Re
 │   ├── src/ (api, components, pages, hooks, lib)
 │   └── vercel.json    Vercel config: /api rewrite + SPA fallback
 ├── render.yaml        Render blueprint for the API
-├── .env.example       documented environment variables (placeholders only)
 └── package.json       root dev scripts
 ```
 
@@ -105,8 +104,30 @@ State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Re
 
 ### 1. Configure environment
 
-```bash
-cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+Create `.env` in the repository root:
+
+```ini
+PORT=5000
+CLIENT_URL=http://localhost:5173
+MONGODB_URI=mongodb://127.0.0.1:27017/job_application_tracker
+
+JWT_SECRET=
+TOKEN_ENCRYPTION_KEY=
+
+# Secure cookies work on http://localhost in Chrome/Edge/Firefox; false only for e.g. Safari.
+COOKIE_SECURE=true
+SESSION_TTL_DAYS=7
+# Production only: 1 = Render/Railway, 2 = also behind the Vercel /api rewrite.
+TRUST_PROXY=1
+
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=http://localhost:5000/api/auth/google/callback
+
+SYNC_CRON=0 */6 * * *
+# Run the scheduler in exactly one API process.
+SYNC_CRON_ENABLED=true
+SYNC_HISTORY_DAYS=180
 ```
 
 The defaults for `PORT`, `CLIENT_URL` and `MONGODB_URI` work with a local MongoDB. Sign-in additionally needs `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the three `GOOGLE_*` values (see [Google Cloud setup](#google-cloud-setup)); until they are set, "Sign in with Google" shows a "not configured" message. Generate the secrets with:
@@ -254,4 +275,4 @@ The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site A
 - Gmail access is **read-only** (`gmail.readonly`); no send/modify/delete scopes are ever requested.
 - Full email bodies are never stored, only subject, extracted fields and a short summary.
 - Google refresh tokens are encrypted at rest with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
-- Never commit `.env`; it is git-ignored. `.env.example` contains placeholders only.
+- Never commit `.env` or `.env.production`; both are git-ignored.

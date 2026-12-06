@@ -71,7 +71,7 @@ export const AUTH_KEYS = [
 
 function loadEnv() {
   const raw = { ...process.env };
-  // Treat the .env.example placeholders as "not configured" rather than invalid.
+  // Treat "replace_with_..." placeholders as "not configured" rather than invalid.
   for (const key of ['JWT_SECRET', 'TOKEN_ENCRYPTION_KEY']) {
     if (raw[key]?.startsWith('replace_with_')) delete raw[key];
   }
