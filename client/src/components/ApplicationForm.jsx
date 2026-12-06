@@ -111,11 +111,10 @@ function changedFields(payload, base) {
 }
 
 /**
- * Add/edit form for an application, used by the add/edit modal and the detail
- * drawer. In edit mode only changed fields are sent. `hideStatus` leaves the
- * status to a separate control (the drawer's status picker).
+ * Add/edit form for an application, shown in the add/edit modal. In edit mode
+ * only changed fields are sent.
  */
-export default function ApplicationForm({ application, onDone, onCancel, variant = 'modal', hideStatus = false }) {
+export default function ApplicationForm({ application, onDone, onCancel }) {
   const isEdit = Boolean(application);
   const [values, setValues] = useState(() => initialValues(application));
   const [errors, setErrors] = useState({});
@@ -136,7 +135,7 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
   }, [application?.updatedAt]);
 
   const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }));
-  const idPrefix = variant === 'panel' ? 'drawer' : 'app';
+  const idPrefix = 'app';
 
   /** Common props for a text-like input bound to `key`. */
   const bind = (key) => ({
@@ -160,7 +159,6 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
     }
 
     const payload = toPayload(values);
-    if (hideStatus) delete payload.status;
     const options = {
       onSuccess: () => {
         toast.success(isEdit ? 'Application updated' : 'Application added');
@@ -178,12 +176,11 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
     } else create.mutate(payload, options);
   }
 
-  const panel = variant === 'panel';
-  const wide = panel ? '' : 'sm:col-span-2';
+  const wide = 'sm:col-span-2';
 
   return (
-    <form noValidate onSubmit={onSubmit} className={panel ? '' : 'flex min-h-0 flex-1 flex-col'}>
-      <div className={panel ? 'grid gap-4' : 'grid flex-1 gap-4 overflow-y-auto px-6 py-5 sm:grid-cols-2'}>
+    <form noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+      <div className="grid flex-1 gap-4 overflow-y-auto px-6 py-5 sm:grid-cols-2">
         {serverError && (
           <p role="alert" className={`rounded-md bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300 ${wide}`}>
             {serverError}
@@ -191,21 +188,19 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
         )}
 
         <Field id={fid('company')} label="Company" required error={errors.company}>
-          <input {...bind('company')} data-autofocus={panel ? undefined : true} maxLength={200} />
+          <input {...bind('company')} data-autofocus maxLength={200} />
         </Field>
         <Field id={fid('role')} label="Role" required error={errors.role}>
           <input {...bind('role')} maxLength={200} />
         </Field>
 
-        {!hideStatus && (
-          <Field id={fid('status')} label="Status">
-            <select {...bind('status')}>
-              {STATUSES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </Field>
-        )}
+        <Field id={fid('status')} label="Status">
+          <select {...bind('status')}>
+            {STATUSES.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </Field>
         <Field id={fid('source')} label="Source">
           <select {...bind('source')}>
             {SOURCES.map((s) => (
@@ -259,7 +254,7 @@ export default function ApplicationForm({ application, onDone, onCancel, variant
         </Field>
       </div>
 
-      <footer className={panel ? 'mt-5 flex justify-end gap-3' : 'flex justify-end gap-3 border-t border-slate-200 dark:border-slate-700 px-6 py-4'}>
+      <footer className="flex justify-end gap-3 border-t border-slate-200 dark:border-slate-700 px-6 py-4">
         {onCancel && (
           <button
             type="button"

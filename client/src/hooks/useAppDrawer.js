@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 
-/** The detail drawer is driven by `?app=<id>`, so it can be linked and survives refresh. */
+/** The application detail modal is driven by `?app=<id>`, so it can be linked and survives refresh. */
 export function useAppDrawer() {
   const [params, setParams] = useSearchParams();
   const openId = params.get('app');

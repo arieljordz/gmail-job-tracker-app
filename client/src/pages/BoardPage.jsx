@@ -117,7 +117,7 @@ export default function BoardPage() {
   const [reviewOnly, setReviewOnly] = useState(false);
   const [activeApp, setActiveApp] = useState(null);
   const query = useDebouncedValue(search, 150).trim().toLowerCase();
-  // The click that ends a pointer drag must not also open the drawer.
+  // The click that ends a pointer drag must not also open the detail modal.
   const suppressClick = useRef(false);
 
   const sensors = useSensors(

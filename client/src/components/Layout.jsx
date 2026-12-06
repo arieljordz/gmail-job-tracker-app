@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useMatch } from 'react-router-dom';
-import ApplicationDrawer from './ApplicationDrawer';
+import ApplicationDetailModal from './ApplicationDetailModal';
 import HealthBadge from './HealthBadge';
 import ThemeToggle from './ThemeToggle';
 import UserMenu from './UserMenu';
@@ -51,7 +51,7 @@ export default function Layout() {
       <main id="main" tabIndex={-1} className={`mx-auto px-4 py-8 focus:outline-none ${wide ? 'max-w-[110rem]' : 'max-w-6xl'}`}>
         <Outlet />
       </main>
-      <ApplicationDrawer />
+      <ApplicationDetailModal />
     </div>
   );
 }
