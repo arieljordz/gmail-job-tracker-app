@@ -116,7 +116,9 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # JWT
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # TOKEN_ENCRYPTION_KEY (64 hex chars)
 ```
 
-The server reads the single `.env` at the repository root. All variables are server-side; nothing secret is exposed to the client bundle.
+The server reads `.env` at the repository root, or `.env.production` when started with `NODE_ENV=production` (a missing file is fine; real environment variables always win). All variables are server-side; nothing secret is exposed to the client bundle.
+
+If local development and production share one database, use the same `TOKEN_ENCRYPTION_KEY` in both (otherwise each side can't decrypt the other's Google tokens), and set `SYNC_CRON_ENABLED=false` locally so only production runs the scheduled sync.
 
 ### 2. Install dependencies
 

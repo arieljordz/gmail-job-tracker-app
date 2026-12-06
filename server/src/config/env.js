@@ -5,8 +5,11 @@ import { z } from 'zod';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Single .env at the repository root. Existing process env vars take precedence.
-dotenv.config({ path: path.resolve(__dirname, '../../../.env'), quiet: true });
+// Env file at the repository root: .env.production when NODE_ENV=production,
+// otherwise .env. A missing file is fine (hosts like Render set real env vars),
+// and existing process env vars always take precedence.
+const envFile = process.env.NODE_ENV === 'production' ? '.env.production' : '.env';
+dotenv.config({ path: path.resolve(__dirname, '../../..', envFile), quiet: true });
 
 /**
  * Auth and Gmail secrets are optional at parse time so tests and local setup
