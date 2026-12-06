@@ -28,7 +28,7 @@ const PAGE_SIZES = ['5', '10', '15', '20', 'all'];
 const DEFAULT_PAGE_SIZE = '10';
 /** What the default view's header shows as sorted. */
 const DEFAULT_SORT = '-appliedAt';
-const FILTER_KEYS = ['q', 'status', 'source', 'from', 'to'];
+const FILTER_KEYS = ['q', 'status', 'source', 'from', 'to', 'needsReview'];
 
 const inputClass =
   'rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30';
@@ -42,6 +42,8 @@ function useListParams() {
     source: params.get('source') ?? '',
     from: params.get('from') ?? '',
     to: params.get('to') ?? '',
+    // 'true' = unread (Needs review) only; '' = everything.
+    needsReview: params.get('needsReview') === 'true' ? 'true' : '',
     // Empty = the server's default view: Needs review first, then newest applied.
     sort: params.get('sort') ?? '',
     page: Number(params.get('page')) || 1,
@@ -153,7 +155,15 @@ export default function ApplicationsPage() {
 
   // Same filters and sort as the table, without paging.
   const exportParams = new URLSearchParams(
-    Object.entries({ q: state.q, status: state.status, source: state.source, from: state.from, to: state.to, sort: state.sort })
+    Object.entries({
+      q: state.q,
+      status: state.status,
+      source: state.source,
+      from: state.from,
+      to: state.to,
+      needsReview: state.needsReview,
+      sort: state.sort,
+    })
       .filter(([, v]) => v),
   );
   const exportHref = `${api.defaults.baseURL}/applications/export.csv${exportParams.size ? `?${exportParams}` : ''}`;
@@ -184,7 +194,7 @@ export default function ApplicationsPage() {
       </div>
 
       {/* Filters */}
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto_auto_auto]">
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto_auto_auto_auto]">
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-600 dark:text-slate-400">
           Search
           <input
@@ -220,6 +230,15 @@ export default function ApplicationsPage() {
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-600 dark:text-slate-400">
           Applied to
           <input type="date" value={state.to} min={state.from || undefined} onChange={(e) => update({ to: e.target.value })} className={inputClass} />
+        </label>
+        <label className="flex items-center gap-2 self-end py-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={state.needsReview === 'true'}
+            onChange={(e) => update({ needsReview: e.target.checked ? 'true' : '' })}
+            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
+          />
+          Unread only
         </label>
         <div className="flex items-end">
           <button
