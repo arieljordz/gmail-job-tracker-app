@@ -6,6 +6,7 @@ import { api, getErrorMessage } from '../api/client';
 import { FollowUpBadge, NeedsReviewBadge, SourceBadge, StatusBadge } from '../components/Badges';
 import { isFollowUpDue, useFollowUpDays } from '../lib/followUps';
 import ApplicationFormModal from '../components/ApplicationFormModal';
+import ConfirmModal from '../components/ConfirmModal';
 import { useAppDrawer } from '../hooks/useAppDrawer';
 import Spinner from '../components/Spinner';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -94,6 +95,8 @@ export default function ApplicationsPage() {
   const [search, setSearch] = useState(state.q);
   const debouncedSearch = useDebouncedValue(search);
   const [editing, setEditing] = useState(null); // null | 'new' | application
+  const [deleting, setDeleting] = useState(null); // application awaiting delete confirmation
+  const [deleteError, setDeleteError] = useState('');
   const { open: openDrawer } = useAppDrawer();
   const followUpDays = useFollowUpDays();
 
@@ -128,10 +131,18 @@ export default function ApplicationsPage() {
   }, [data, isFetching, state.page]);
 
   function onDelete(app) {
-    if (!window.confirm(`Delete ${app.company} – ${app.role || 'application'}? This cannot be undone.`)) return;
-    remove.mutate(app.id, {
-      onSuccess: () => toast.success('Application deleted'),
-      onError: (err) => toast.error(getErrorMessage(err)),
+    setDeleteError('');
+    setDeleting(app);
+  }
+
+  function confirmDelete() {
+    setDeleteError('');
+    remove.mutate(deleting.id, {
+      onSuccess: () => {
+        toast.success('Application deleted');
+        setDeleting(null);
+      },
+      onError: (err) => setDeleteError(getErrorMessage(err)),
     });
   }
 
@@ -373,6 +384,18 @@ export default function ApplicationsPage() {
 
       {editing && (
         <ApplicationFormModal application={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
+      {deleting && (
+        <ConfirmModal
+          title="Delete application"
+          pending={remove.isPending}
+          error={deleteError}
+          onConfirm={confirmDelete}
+          onClose={() => setDeleting(null)}
+        >
+          Delete <strong>{deleting.company}</strong> – {deleting.role || 'application'}? Its status history is deleted too.{' '}
+          <strong>This can't be undone.</strong>
+        </ConfirmModal>
       )}
     </section>
   );

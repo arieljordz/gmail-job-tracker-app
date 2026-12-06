@@ -1,17 +1,19 @@
+import { useState } from 'react';
 import { startGoogleSignIn, useDisconnectGmail, useMe } from '../api/auth';
+import ConfirmModal from './ConfirmModal';
 
 /** Gmail connection status with connect / disconnect controls. */
 export default function GmailConnectionCard() {
   const { data: user } = useMe();
   const disconnect = useDisconnectGmail();
+  const [confirming, setConfirming] = useState(false);
   if (!user) return null;
 
   const connected = user.gmailConnected;
 
   function onDisconnect() {
-    if (window.confirm('Disconnect Gmail? Google access will be revoked and automatic imports will stop.')) {
-      disconnect.mutate();
-    }
+    // Errors are toasted by the mutation; the dialog stays open so the user can retry.
+    disconnect.mutate(undefined, { onSuccess: () => setConfirming(false) });
   }
 
   return (
@@ -44,7 +46,7 @@ export default function GmailConnectionCard() {
         {connected ? (
           <button
             type="button"
-            onClick={onDisconnect}
+            onClick={() => setConfirming(true)}
             disabled={disconnect.isPending}
             className="rounded-md border border-red-200 dark:border-red-500/30 px-4 py-2 text-sm font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50"
           >
@@ -60,6 +62,18 @@ export default function GmailConnectionCard() {
           </button>
         )}
       </div>
+      {confirming && (
+        <ConfirmModal
+          title="Disconnect Gmail"
+          confirmLabel="Disconnect"
+          pendingLabel="Disconnecting…"
+          pending={disconnect.isPending}
+          onConfirm={onDisconnect}
+          onClose={() => setConfirming(false)}
+        >
+          Google access will be revoked and automatic imports will stop. Your applications are kept, and you can reconnect any time.
+        </ConfirmModal>
+      )}
     </section>
   );
 }
