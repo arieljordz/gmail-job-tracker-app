@@ -2,7 +2,7 @@
 # Vercel can host the client instead; see README "Deployment".
 services:
   - type: web
-    name: job-tracker-api
+    name: gmail-job-tracker-api
     runtime: node
     rootDir: server
     buildCommand: npm ci --omit=dev
@@ -19,8 +19,8 @@ services:
       - key: JWT_SECRET
         generateValue: true
       # Values below are entered in the Render dashboard (never committed).
-      # CLIENT_URL: https://job-tracker-client.onrender.com (the static site's URL)
-      # GOOGLE_REDIRECT_URI: https://job-tracker-client.onrender.com/api/auth/google/callback
+      # CLIENT_URL: https://gmail-job-tracker-app.onrender.com (the static site's URL)
+      # GOOGLE_REDIRECT_URI: https://gmail-job-tracker-app.onrender.com/api/auth/google/callback
       - key: MONGODB_URI
         sync: false
       - key: CLIENT_URL
@@ -37,7 +37,7 @@ services:
   # React client. The browser only talks to this site: /api/* is proxied to the
   # API, so the SameSite=Lax session cookie stays first-party. Leave VITE_API_URL unset.
   - type: web
-    name: job-tracker-client
+    name: gmail-job-tracker-app
     runtime: static
     rootDir: client
     buildCommand: npm ci && npm run build
@@ -49,7 +49,7 @@ services:
       # If Render gives the API a different URL (name taken), update this host.
       - type: rewrite
         source: /api/*
-        destination: https://job-tracker-api.onrender.com/api/*
+        destination: https://gmail-job-tracker-api.onrender.com/api/*
       # SPA fallback for client-side routes.
       - type: rewrite
         source: /*

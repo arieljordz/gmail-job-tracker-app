@@ -237,14 +237,14 @@ The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site A
 ### 2. API and client on Render
 
 1. In Render: **New → Blueprint**, pick this repository. `render.yaml` creates:
-   - `job-tracker-api`, a web service (root `server/`, `npm ci --omit=dev`, `npm start`, health check `/api/health`, and a generated `JWT_SECRET`);
-   - `job-tracker-client`, a static site (root `client/`, `npm ci && npm run build`, publishes `dist`) that rewrites `/api/*` to `https://job-tracker-api.onrender.com` and everything else to `index.html`. If Render gives the API a different URL, update that rewrite in `render.yaml` (or the static site's **Redirects/Rewrites** tab).
+   - `gmail-job-tracker-api`, a web service (root `server/`, `npm ci --omit=dev`, `npm start`, health check `/api/health`, and a generated `JWT_SECRET`);
+   - `gmail-job-tracker-app`, a static site (root `client/`, `npm ci && npm run build`, publishes `dist`) that rewrites `/api/*` to `https://gmail-job-tracker-api.onrender.com` and everything else to `index.html`. If Render gives the API a different URL, update that rewrite in `render.yaml` (or the static site's **Redirects/Rewrites** tab).
 2. Fill in the variables it asks for:
 
    | Variable | Value |
    |---|---|
    | `MONGODB_URI` | Atlas connection string |
-   | `CLIENT_URL` | The client's URL, e.g. `https://job-tracker-client.onrender.com` (no trailing slash) |
+   | `CLIENT_URL` | The client's URL, e.g. `https://gmail-job-tracker-app.onrender.com` (no trailing slash) |
    | `GOOGLE_REDIRECT_URI` | `<CLIENT_URL>/api/auth/google/callback` (the **client** domain, not the API's) |
    | `TOKEN_ENCRYPTION_KEY` | 64 hex characters (see *Configure environment* above). Keep it: changing it makes stored Google tokens unreadable, and users must reconnect Gmail |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from Google Cloud |
@@ -258,9 +258,9 @@ The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site A
 
 ### 3. Client on Vercel (instead of the Render static site)
 
-Delete the `job-tracker-client` service, then:
+Delete the `gmail-job-tracker-app` service, then:
 
-1. In `client/vercel.json`, replace `YOUR-API-HOST` with the API host from step 2 (e.g. `job-tracker-api.onrender.com`), and commit.
+1. In `client/vercel.json`, replace `YOUR-API-HOST` with the API host from step 2 (e.g. `gmail-job-tracker-api.onrender.com`), and commit.
 2. In Vercel: **Add New → Project**, import the repo, set **Root Directory** to `client`. Vercel detects Vite (`npm run build`, output `dist`). Don't set `VITE_API_URL`.
 3. Deploy, then make sure `CLIENT_URL` and `GOOGLE_REDIRECT_URI` on the API use this exact domain.
 
