@@ -24,13 +24,14 @@ const COLUMNS = [
   { key: 'location', label: 'Location', sortable: false },
 ];
 
-const PAGE_SIZE = 20;
+const PAGE_SIZES = ['2', '10', '15', '20', 'all'];
+const DEFAULT_PAGE_SIZE = '20';
 const FILTER_KEYS = ['q', 'status', 'source', 'from', 'to'];
 
 const inputClass =
   'rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30';
 
-/** Filters, sort and page live in the URL so views are linkable and survive reloads. */
+/** Filters, sort, page and page size live in the URL so views are linkable and survive reloads. */
 function useListParams() {
   const [params, setParams] = useSearchParams();
   const state = {
@@ -41,6 +42,7 @@ function useListParams() {
     to: params.get('to') ?? '',
     sort: params.get('sort') ?? '-appliedAt',
     page: Number(params.get('page')) || 1,
+    limit: PAGE_SIZES.includes(params.get('limit')) ? params.get('limit') : DEFAULT_PAGE_SIZE,
   };
 
   const update = (changes, { resetPage = true } = {}) => {
@@ -105,7 +107,7 @@ export default function ApplicationsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
 
-  const { data, isLoading, isError, error, isFetching, refetch } = useApplications({ ...state, limit: PAGE_SIZE });
+  const { data, isLoading, isError, error, isFetching, refetch } = useApplications(state);
   const remove = useDeleteApplication();
   const review = useUpdateApplication();
 
@@ -354,9 +356,25 @@ export default function ApplicationsPage() {
 
         {data && data.total > 0 && (
           <nav aria-label="Pagination" className="flex items-center justify-between border-t border-slate-200 dark:border-slate-700 px-4 py-3 text-sm text-slate-600 dark:text-slate-400">
-            <span>
-              {(data.page - 1) * data.limit + 1}–{Math.min(data.page * data.limit, data.total)} of {data.total}
-            </span>
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-2">
+                <span>Rows per page</span>
+                <select
+                  value={state.limit}
+                  onChange={(e) => update({ limit: e.target.value === DEFAULT_PAGE_SIZE ? '' : e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                >
+                  {PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size === 'all' ? 'All' : size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>
+                {(data.page - 1) * data.limit + 1}–{Math.min(data.page * data.limit, data.total)} of {data.total}
+              </span>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"

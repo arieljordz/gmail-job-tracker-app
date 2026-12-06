@@ -87,7 +87,10 @@ const listOf = (schema) =>
 
 const dateParam = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date');
 
-export const SORT_FIELDS = ['appliedAt', 'company', 'role', 'status', 'source', 'createdAt', 'updatedAt', 'emailCount'];
+/** Page size used for `limit=all` (the same cap as the board). */
+export const LIST_ALL_LIMIT = 1000;
+
+export const SORT_FIELDS =['appliedAt', 'company', 'role', 'status', 'source', 'createdAt', 'updatedAt', 'emailCount'];
 
 export const listApplicationsQuery = z
   .object({
@@ -102,7 +105,10 @@ export const listApplicationsQuery = z
       .regex(new RegExp(`^-?(${SORT_FIELDS.join('|')})$`), `sort must be one of ${SORT_FIELDS.join(', ')} (prefix - for descending)`)
       .default('-appliedAt'),
     page: z.coerce.number().int().min(1).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
+    // `all` is one page of up to LIST_ALL_LIMIT rows (paging still works beyond that).
+    limit: z
+      .union([z.literal('all').transform(() => LIST_ALL_LIMIT), z.coerce.number().int().min(1).max(100)])
+      .default(20),
   })
   .transform((q) => {
     const from = q.from ? new Date(q.from) : undefined;

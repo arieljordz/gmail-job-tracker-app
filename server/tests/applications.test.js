@@ -250,6 +250,12 @@ describe('GET /api/applications', () => {
     expect(page2.body).toMatchObject({ page: 2, limit: 3, total: 4, totalPages: 2 });
   });
 
+  it('returns everything on one page with limit=all', async () => {
+    const res = await as(jane).get('/api/applications?sort=company&limit=all');
+    expect(companies(res)).toEqual(['Acme', 'beta labs', 'Cobalt', 'Delta']);
+    expect(res.body).toMatchObject({ page: 1, limit: 1000, total: 4, totalPages: 1 });
+  });
+
   it.each([
     ['unknown sort field', 'sort=userId'],
     ['limit above 100', 'limit=500'],
