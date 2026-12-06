@@ -399,53 +399,61 @@ describe('Gmail read state and Needs review', () => {
     const { sync } = setup([SAMPLE.stripeConfirmation, unlabelled]);
     await sync.syncUser(jane._id);
     expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': false });
-
-    await Application.deleteMany({});
-    await StatusEvent.deleteMany({});
-    await ProcessedEmail.deleteMany({});
-    const second = setup([read(SAMPLE.stripeConfirmation)]);
-    await second.sync.syncUser(jane._id);
-    expect(await flags()).toEqual({ Stripe: false });
   });
 
-  it('clears Needs review on a later sync once the creating email is read in Gmail, without touching updatedAt', async () => {
-    const { gmail, sync } = setup([SAMPLE.stripeConfirmation, SAMPLE.workdayGlobex]);
+  it('clears the flag once every linked email is read, without touching updatedAt', async () => {
+    const { gmail, sync } = setup([SAMPLE.stripeConfirmation, SAMPLE.stripeRejectionNoRole]);
     await sync.syncUser(jane._id);
-    expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': true });
     const before = await Application.findOne({ company: 'Stripe' }).lean();
 
     gmail.markRead('msg-stripe-applied');
     await sync.syncUser(jane._id);
-
-    expect(await flags()).toEqual({ Stripe: false, 'Globex Corporation': true });
-    const after = await Application.findOne({ company: 'Stripe' }).lean();
-    expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
-  });
-
-  it('keeps the flag while any linked email is unread, and clears it once all are read', async () => {
-    const { gmail, sync } = setup([SAMPLE.stripeConfirmation, SAMPLE.stripeRejectionNoRole]);
-    await sync.syncUser(jane._id);
-
-    gmail.markRead('msg-stripe-applied');
-    await sync.syncUser(jane._id);
     expect(await flags()).toEqual({ Stripe: true }); // the rejection is still unread
-    // Newest first, stopping at the first unread one.
-    expect(gmail.state.labelChecks).toEqual(['msg-stripe-rejected']);
 
     gmail.markRead('msg-stripe-rejected');
     await sync.syncUser(jane._id);
     expect(await flags()).toEqual({ Stripe: false });
+    const after = await Application.findOne({ company: 'Stripe' }).lean();
+    expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
   });
 
-  it('flags a reviewed application again when a new unread email arrives, but not for a read one', async () => {
+  it('flags an application again when its email is marked unread in Gmail, even after Mark reviewed', async () => {
     const { gmail, sync } = setup([read(SAMPLE.stripeConfirmation)]);
     await sync.syncUser(jane._id);
     expect(await flags()).toEqual({ Stripe: false });
 
-    gmail.add(read(SAMPLE.workdayGlobex));
-    gmail.add(SAMPLE.stripeRejectionNoRole);
+    gmail.markUnread('msg-stripe-applied');
     await sync.syncUser(jane._id);
-    expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': false });
+    expect(await flags()).toEqual({ Stripe: true });
+
+    // Gmail is the source of truth: reviewing in the app lasts until the next sync.
+    await Application.updateOne({ company: 'Stripe' }, { needsReview: false });
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true });
+  });
+
+  it("counts an unread reply in the same conversation, like Gmail's inbox", async () => {
+    const reply = gmailMessage({
+      id: 'msg-stripe-reply',
+      threadId: 'thread-msg-stripe-applied',
+      from: 'Stripe Recruiting <no-reply@stripe.com>',
+      subject: 'Re: Thank you for applying to Stripe',
+      date: '2026-10-05T09:00:00Z',
+      text: 'A quick follow-up. NOT-A-JOB-EMAIL',
+    });
+    const { gmail, sync } = setup([read(SAMPLE.stripeConfirmation)]);
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: false });
+
+    // The reply isn't found by the search, so it's never linked, but it makes the conversation unread.
+    gmail.add(reply);
+    const listOnly = createGmailSync({
+      createGmail: (token) => ({ ...gmail.factory(token), listMessageIds: async () => ['msg-stripe-applied'] }),
+      classifier: fakeClassifier(),
+    });
+    await listOnly.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true });
+    expect(gmail.state.threadChecks).toContain('thread-msg-stripe-applied');
   });
 
   it('flags a manually added application when an unread email is matched to it', async () => {
@@ -455,7 +463,18 @@ describe('Gmail read state and Needs review', () => {
     expect(await flags()).toEqual({ Stripe: true });
   });
 
-  it('keeps the flag when the creating email was deleted from Gmail, and the sync carries on', async () => {
+  it('leaves applications without Gmail emails alone', async () => {
+    await Application.create([
+      { userId: jane._id, company: 'Manual Co', role: 'Dev', origin: 'manual', needsReview: true },
+      { userId: jane._id, company: 'Other Co', role: 'Dev', origin: 'manual', needsReview: false },
+    ]);
+    const { gmail, sync } = setup([]);
+    await sync.syncUser(jane._id);
+    expect(gmail.state.labelChecks).toEqual([]);
+    expect(await flags()).toEqual({ 'Manual Co': true, 'Other Co': false });
+  });
+
+  it('keeps the flag when an email was deleted from Gmail, and the sync carries on', async () => {
     const { gmail, sync } = setup([SAMPLE.stripeConfirmation]);
     await sync.syncUser(jane._id);
     gmail.remove('msg-stripe-applied');
@@ -464,17 +483,6 @@ describe('Gmail read state and Needs review', () => {
     const stats = await sync.syncUser(jane._id);
     expect(stats).toMatchObject({ created: 1, errors: 0 });
     expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': true });
-  });
-
-  it('only checks flagged applications that have linked Gmail emails', async () => {
-    await Application.create([
-      { userId: jane._id, company: 'Manual Co', role: 'Dev', origin: 'manual', needsReview: true },
-      { userId: jane._id, company: 'Reviewed Co', role: 'Dev', origin: 'gmail', needsReview: false },
-    ]);
-    const { gmail, sync } = setup([]);
-    await sync.syncUser(jane._id);
-    expect(gmail.state.labelChecks).toEqual([]);
-    expect(await flags()).toEqual({ 'Manual Co': true, 'Reviewed Co': false });
   });
 
   it('stops the sync when Gmail access is revoked during the check', async () => {

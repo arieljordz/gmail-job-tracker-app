@@ -114,10 +114,19 @@ export function createGmailClient(refreshToken) {
       return data;
     },
 
-    /** Labels only (no headers or body): enough to tell whether the message is read. */
+    /** Labels and conversation id only (no headers or body). */
     async getMessageLabels(id) {
       const { data } = await call(() => gmail.users.messages.get({ userId: 'me', id, format: 'minimal' }));
-      return { id: data.id, labelIds: data.labelIds ?? [] };
+      return { id: data.id, threadId: data.threadId, labelIds: data.labelIds ?? [] };
+    },
+
+    /** Every message in a conversation with its labels only: Gmail shows the conversation unread if any is. */
+    async getThreadLabels(threadId) {
+      const { data } = await call(() => gmail.users.threads.get({ userId: 'me', id: threadId, format: 'minimal' }));
+      return {
+        id: data.id,
+        messages: (data.messages ?? []).map((m) => ({ id: m.id, labelIds: m.labelIds ?? [] })),
+      };
     },
   };
 }

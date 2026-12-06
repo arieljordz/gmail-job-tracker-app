@@ -26,8 +26,8 @@ const EXCLUDE = '-category:promotions -category:social';
 const INCREMENTAL_OVERLAP_MS = 60 * 60 * 1000;
 export const LOCK_TTL_MS = 30 * 60 * 1000;
 
-/** Most flagged applications re-checked against Gmail's read state per sync. */
-export const REVIEW_CHECK_LIMIT = 200;
+/** Most Gmail read-state requests one sync spends keeping Needs review in step with Gmail. */
+export const REVIEW_CHECK_LIMIT = 500;
 
 function log(...args) {
   if (!isTest) console.log('[sync]', ...args);
@@ -38,27 +38,20 @@ const isConnectionError = (err) =>
   err instanceof GmailAuthError || err instanceof GmailApiDisabledError || err instanceof GmailClientMismatchError;
 
 /**
- * Clears Needs review on applications whose linked Gmail emails have all been
- * read in Gmail since. Checks newest first and stops at the first unread one.
- * A failed check (deleted email, transient error) leaves the flag as it is.
+ * Makes Needs review mirror Gmail: an application needs review while any of its
+ * linked emails sits in an unread conversation (as Gmail's inbox shows it), and
+ * not once they're all read. Applications with the newest email are checked
+ * first, within REVIEW_CHECK_LIMIT requests. A failed or skipped check leaves
+ * that application's flag as it is.
  */
-async function clearReviewForReadEmails(gmail, userId, limit) {
-  const flagged = await Application.find({ userId, needsReview: true })
-    .sort({ _id: 1 })
-    .limit(REVIEW_CHECK_LIMIT)
-    .select('_id')
-    .lean();
-  if (!flagged.length) return 0;
-
-  const events = await StatusEvent.find({
-    userId,
-    applicationId: { $in: flagged.map((a) => a._id) },
-    source: 'gmail',
-    gmailMessageId: { $ne: null },
-  })
+async function mirrorReadState(gmail, userId, limit) {
+  const events = await StatusEvent.find({ userId, source: 'gmail', gmailMessageId: { $ne: null } })
     .sort({ date: -1, _id: -1 })
     .select('applicationId gmailMessageId')
     .lean();
+  if (!events.length) return { flagged: 0, cleared: 0 };
+
+  // Newest email first, so the applications with recent activity are checked first.
   const emailsByApp = new Map();
   for (const e of events) {
     const key = e.applicationId.toString();
@@ -66,37 +59,60 @@ async function clearReviewForReadEmails(gmail, userId, limit) {
     emailsByApp.get(key).push(e.gmailMessageId);
   }
 
-  /** True when the message is read; false when unread or it couldn't be checked. */
-  const isRead = (messageId) =>
-    limit(async () => {
-      try {
-        return !isUnread(await gmail.getMessageLabels(messageId));
-      } catch (err) {
-        if (isConnectionError(err)) throw err;
-        log(`could not check read state of ${messageId}:`, err.message);
-        return false;
-      }
-    });
+  let budget = REVIEW_CHECK_LIMIT;
+  const spend = () => (budget > 0 ? ((budget -= 1), true) : false);
+  const threads = new Map(); // threadId -> Promise<boolean unread>
 
-  // Applications with no linked Gmail email are left alone.
+  /** true = unread conversation, false = read, null = couldn't tell. */
+  async function conversationUnread(messageId) {
+    if (!spend()) return null;
+    const message = await limit(() => gmail.getMessageLabels(messageId));
+    if (isUnread(message)) return true;
+    if (!message.threadId) return false;
+    if (!threads.has(message.threadId)) {
+      if (!spend()) return null;
+      threads.set(
+        message.threadId,
+        limit(() => gmail.getThreadLabels(message.threadId)).then((t) => t.messages.some(isUnread)),
+      );
+    }
+    return threads.get(message.threadId);
+  }
+
   const results = await Promise.all(
     [...emailsByApp].map(async ([applicationId, messageIds]) => {
       for (const id of messageIds) {
-        if (!(await isRead(id))) return null;
+        let unread;
+        try {
+          unread = await conversationUnread(id);
+        } catch (err) {
+          if (isConnectionError(err)) throw err;
+          log(`could not check read state of ${id}:`, err.message);
+          return null;
+        }
+        if (unread === null) return null;
+        if (unread) return { applicationId, unread: true };
       }
-      return applicationId;
+      return { applicationId, unread: false };
     }),
   );
-  const ids = results.filter(Boolean);
-  if (!ids.length) return 0;
 
-  // No timestamps: clearing a flag isn't activity, and matching relies on updatedAt.
-  const { modifiedCount } = await Application.updateMany(
-    { _id: { $in: ids }, userId, needsReview: true },
-    { $set: { needsReview: false } },
-    { timestamps: false },
-  );
-  return modifiedCount;
+  const idsWhere = (unread) => results.filter((r) => r && r.unread === unread).map((r) => r.applicationId);
+  // No timestamps: a read-state change isn't activity, and matching relies on updatedAt.
+  const [flagged, cleared] = await Promise.all([
+    Application.updateMany(
+      { _id: { $in: idsWhere(true) }, userId, needsReview: false },
+      { $set: { needsReview: true } },
+      { timestamps: false },
+    ),
+    Application.updateMany(
+      { _id: { $in: idsWhere(false) }, userId, needsReview: true },
+      { $set: { needsReview: false } },
+      { timestamps: false },
+    ),
+  ]);
+  if (budget === 0) log(`read-state check stopped at ${REVIEW_CHECK_LIMIT} requests; the rest wait for the next sync`);
+  return { flagged: flagged.modifiedCount, cleared: cleared.modifiedCount };
 }
 
 function toAppError(err) {
@@ -195,9 +211,6 @@ export function createGmailSync({
       // At most `concurrency` Gmail requests in flight, for the read-state check and the fetches.
       const limit = pLimit(concurrency);
 
-      const cleared = await clearReviewForReadEmails(gmail, user._id, limit);
-      if (cleared) log(`cleared needs-review on ${cleared} application(s) read in Gmail`);
-
       const ids = [...new Set(await gmail.listMessageIds(buildQuery(user.lastSyncedAt)))];
       stats.scanned = ids.length;
 
@@ -260,6 +273,10 @@ export function createGmailSync({
           log(`message ${outcome.id} could not be saved:`, err.message);
         }
       }
+
+      // Last, so applications created or updated above are in step with Gmail too.
+      const { flagged, cleared } = await mirrorReadState(gmail, user._id, limit);
+      if (flagged || cleared) log(`needs review: ${flagged} flagged, ${cleared} cleared from Gmail read state`);
     } catch (err) {
       fatal = err;
       log(`sync for user ${userId} failed:`, err.message);
