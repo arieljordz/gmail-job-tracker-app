@@ -1,21 +1,17 @@
-import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { useApplication, useChangeStatus, useDeleteApplication, useUpdateApplication } from '../api/applications';
+import { useApplication, useChangeStatus, useUpdateApplication } from '../api/applications';
 import { getErrorMessage } from '../api/client';
 import { useAppDrawer } from '../hooks/useAppDrawer';
 import { STATUSES } from '../lib/constants';
 import { daysAgoLabel, formatDate } from '../lib/format';
-import ApplicationFormModal from './ApplicationFormModal';
 import { NeedsReviewBadge, SourceBadge, StatusBadge } from './Badges';
 import Modal from './Modal';
 import Spinner from './Spinner';
 import StatusTimeline from './StatusTimeline';
 
-function DetailBody({ app, onClose }) {
-  const [editing, setEditing] = useState(false);
+function DetailBody({ app }) {
   const changeStatus = useChangeStatus();
   const review = useUpdateApplication();
-  const remove = useDeleteApplication();
 
   function onStatusChange(e) {
     const status = e.target.value;
@@ -36,17 +32,6 @@ function DetailBody({ app, onClose }) {
         onError: (err) => toast.error(getErrorMessage(err)),
       },
     );
-  }
-
-  function onDelete() {
-    if (!window.confirm(`Delete ${app.company} – ${app.role || 'application'}? This cannot be undone.`)) return;
-    remove.mutate(app.id, {
-      onSuccess: () => {
-        toast.success('Application deleted');
-        onClose();
-      },
-      onError: (err) => toast.error(getErrorMessage(err)),
-    });
   }
 
   return (
@@ -90,23 +75,6 @@ function DetailBody({ app, onClose }) {
               ✓ Mark as reviewed
             </button>
           )}
-          <div className="ml-auto flex gap-1">
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              disabled={remove.isPending}
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
-            >
-              Delete
-            </button>
-          </div>
         </div>
       </div>
 
@@ -114,8 +82,6 @@ function DetailBody({ app, onClose }) {
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">History</h3>
         <StatusTimeline applicationId={app.id} />
       </section>
-
-      {editing && <ApplicationFormModal application={app} onClose={() => setEditing(false)} />}
     </>
   );
 }
@@ -143,7 +109,7 @@ function DetailModal({ id, onClose }) {
             )}
           </div>
         ) : (
-          <DetailBody app={app} onClose={onClose} />
+          <DetailBody app={app} />
         )}
       </div>
     </Modal>
