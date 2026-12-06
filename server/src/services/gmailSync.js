@@ -5,7 +5,13 @@ import { ProcessedEmail } from '../models/ProcessedEmail.js';
 import { User } from '../models/User.js';
 import { applyJobEmail } from './applicationMatcher.js';
 import { decrypt } from './crypto.js';
-import { GmailApiDisabledError, GmailAuthError, createGmailClient } from './gmailClient.js';
+import {
+  CLIENT_MISMATCH_MESSAGE,
+  GmailApiDisabledError,
+  GmailAuthError,
+  GmailClientMismatchError,
+  createGmailClient,
+} from './gmailClient.js';
 import { parseGmailMessage } from './gmailParser.js';
 import { createRuleClassifier } from './ruleClassifier.js';
 
@@ -29,6 +35,9 @@ function toAppError(err) {
       status: 409,
       code: 'GMAIL_REAUTH_REQUIRED',
     });
+  }
+  if (err instanceof GmailClientMismatchError) {
+    return new AppError(CLIENT_MISMATCH_MESSAGE, { status: 503, code: 'GMAIL_CLIENT_MISMATCH' });
   }
   if (err instanceof GmailApiDisabledError) {
     return new AppError(
@@ -129,7 +138,13 @@ export function createGmailSync({
             try {
               email = parseGmailMessage(await gmail.getMessage(id));
             } catch (err) {
-              if (err instanceof GmailAuthError || err instanceof GmailApiDisabledError) throw err;
+              if (
+                err instanceof GmailAuthError ||
+                err instanceof GmailApiDisabledError ||
+                err instanceof GmailClientMismatchError
+              ) {
+                throw err;
+              }
               return { id, kind: 'retry', err };
             }
             try {

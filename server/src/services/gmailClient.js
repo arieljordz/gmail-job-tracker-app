@@ -26,6 +26,30 @@ export class GmailMessageNotFoundError extends Error {
   }
 }
 
+/**
+ * Google refused this server's OAuth client for the stored refresh token
+ * (`unauthorized_client`): the token was issued to a different client, e.g. by
+ * another deployment sharing the database. The token itself is still valid.
+ */
+export class GmailClientMismatchError extends Error {
+  constructor(message = "The refresh token was issued to a different OAuth client than this server's") {
+    super(message);
+    this.name = 'GmailClientMismatchError';
+  }
+}
+
+/** User-facing explanation, shared by the sync and the email viewer. */
+export const CLIENT_MISMATCH_MESSAGE =
+  "This server's Google OAuth client doesn't match the one Gmail was connected with. Every server that shares this database must use the same GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.";
+
+function isUnauthorizedClient(err) {
+  const data = err?.response?.data;
+  return (
+    data?.error === 'unauthorized_client' ||
+    [err?.message, err?.cause?.message].some((m) => /unauthorized_client/i.test(m ?? ''))
+  );
+}
+
 function isApiDisabled(err) {
   const reasons = (err?.errors ?? err?.response?.data?.error?.errors ?? []).map((e) => e?.reason);
   return (
@@ -39,14 +63,20 @@ function isInvalidGrant(err) {
   return data?.error === 'invalid_grant' || /invalid_grant/i.test(err?.message ?? '');
 }
 
+/** Maps a Google API error to one of the typed errors above, or returns it unchanged. */
+export function toGmailError(err) {
+  if (isInvalidGrant(err)) return new GmailAuthError();
+  if (isUnauthorizedClient(err)) return new GmailClientMismatchError();
+  if (isApiDisabled(err)) return new GmailApiDisabledError(err.message);
+  if (statusOf(err) === 404) return new GmailMessageNotFoundError();
+  return err;
+}
+
 async function call(fn) {
   try {
     return await withRetry(fn);
   } catch (err) {
-    if (isInvalidGrant(err)) throw new GmailAuthError();
-    if (isApiDisabled(err)) throw new GmailApiDisabledError(err.message);
-    if (statusOf(err) === 404) throw new GmailMessageNotFoundError();
-    throw err;
+    throw toGmailError(err);
   }
 }
 

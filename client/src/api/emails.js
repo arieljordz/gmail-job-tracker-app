@@ -7,7 +7,7 @@ import { syncStatusKey } from './sync';
 const emailKey = (applicationId, eventId) => ['email', applicationId, eventId];
 
 /** Error codes that are final for this email: retrying won't help. */
-const FINAL_CODES = new Set(['GMAIL_NOT_CONNECTED', 'GMAIL_REAUTH_REQUIRED', 'EMAIL_NOT_FOUND', 'GMAIL_API_DISABLED', 'NO_EMAIL']);
+const FINAL_CODES = new Set(['GMAIL_NOT_CONNECTED', 'GMAIL_REAUTH_REQUIRED', 'EMAIL_NOT_FOUND', 'GMAIL_API_DISABLED', 'GMAIL_CLIENT_MISMATCH', 'NO_EMAIL']);
 
 /**
  * Full email behind a Gmail timeline event, fetched live from Gmail only when

@@ -5,7 +5,7 @@ import { ProcessedEmail } from '../src/models/ProcessedEmail.js';
 import { StatusEvent } from '../src/models/StatusEvent.js';
 import { User } from '../src/models/User.js';
 import { encrypt } from '../src/services/crypto.js';
-import { GmailApiDisabledError, GmailAuthError } from '../src/services/gmailClient.js';
+import { GmailApiDisabledError, GmailAuthError, GmailClientMismatchError } from '../src/services/gmailClient.js';
 import { SEARCH_TERMS, createGmailSync } from '../src/services/gmailSync.js';
 import { signSession } from '../src/services/session.js';
 import { CLASSIFICATIONS, SAMPLE, fakeClassifier, fakeGmail, gmailMessage } from './helpers/gmailFixtures.js';
@@ -253,6 +253,23 @@ describe('errors', () => {
     expect(user).toMatchObject({ gmailConnected: false, syncInProgress: false });
     expect(user.encryptedRefreshToken).toBeUndefined();
     expect(user.lastSyncResult.error).toMatch(/Reconnect Gmail/);
+  });
+
+  it("explains an OAuth client mismatch and keeps the token (it belongs to another server's client)", async () => {
+    const sync = createGmailSync({
+      createGmail: () => ({
+        listMessageIds: async () => {
+          throw new GmailClientMismatchError();
+        },
+      }),
+      classifier: { classify: async () => ({}) },
+    });
+
+    await expect(sync.syncUser(jane._id)).rejects.toMatchObject({ code: 'GMAIL_CLIENT_MISMATCH', status: 503 });
+    const user = await User.findById(jane._id).select('+encryptedRefreshToken').lean();
+    expect(user).toMatchObject({ gmailConnected: true, syncInProgress: false });
+    expect(user.encryptedRefreshToken).toBeTruthy();
+    expect(user.lastSyncResult.error).toMatch(/GOOGLE_CLIENT_ID/);
   });
 
   it('refuses to sync when Gmail is not connected', async () => {

@@ -6,7 +6,13 @@ import { StatusEvent } from '../src/models/StatusEvent.js';
 import { User } from '../src/models/User.js';
 import { encrypt } from '../src/services/crypto.js';
 import { createEmailViewer } from '../src/services/emailViewer.js';
-import { GmailApiDisabledError, GmailAuthError } from '../src/services/gmailClient.js';
+import {
+  GmailApiDisabledError,
+  GmailAuthError,
+  GmailClientMismatchError,
+  GmailMessageNotFoundError,
+  toGmailError,
+} from '../src/services/gmailClient.js';
 import { MAX_VIEW_CHARS } from '../src/services/gmailParser.js';
 import { signSession } from '../src/services/session.js';
 import { SAMPLE, fakeGmail, gmailMessage } from './helpers/gmailFixtures.js';
@@ -158,6 +164,23 @@ describe('GET /api/applications/:id/events/:eventId/email', () => {
     expect(user.encryptedRefreshToken).toBeUndefined();
   });
 
+  it("explains an OAuth client mismatch without disconnecting Gmail", async () => {
+    const createGmail = () => ({
+      getMessage: async () => {
+        throw new GmailClientMismatchError();
+      },
+    });
+    const { app } = makeApp({ createGmail });
+    const res = await view(app, jane, janeApp._id, gmailEvent._id);
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('GMAIL_CLIENT_MISMATCH');
+    expect(res.body.error.message).toMatch(/GOOGLE_CLIENT_ID/);
+
+    const user = await User.findById(jane._id).select('+encryptedRefreshToken').lean();
+    expect(user.gmailConnected).toBe(true);
+    expect(user.encryptedRefreshToken).toBeTruthy();
+  });
+
   it.each([
     ['a disabled Gmail API', new GmailApiDisabledError(), 503, 'GMAIL_API_DISABLED'],
     ['any other Gmail failure', new Error('boom'), 502, 'GMAIL_FETCH_FAILED'],
@@ -189,5 +212,28 @@ describe('GET /api/applications/:id/events/:eventId/email', () => {
     expect(limited.body.error.code).toBe('RATE_LIMITED');
     // Bob is not affected by Jane's limit.
     expect((await view(app, bob, janeApp._id, gmailEvent._id)).status).toBe(404);
+  });
+});
+
+describe('toGmailError', () => {
+  /** Shaped like the gaxios error Google returns when refreshing a token. */
+  const gaxios = (status, data, causeMessage) =>
+    Object.assign(new Error(causeMessage ?? 'request failed'), {
+      status,
+      response: { status, data },
+      ...(causeMessage && { cause: { message: causeMessage, code: status, status: 'Unauthorized' } }),
+    });
+
+  it('maps unauthorized_client to a client mismatch, from the body or the cause', () => {
+    expect(toGmailError(gaxios(401, { error: 'unauthorized_client' }))).toBeInstanceOf(GmailClientMismatchError);
+    const fromCause = Object.assign(new Error('Unauthorized'), { status: 401, cause: { message: 'unauthorized_client' } });
+    expect(toGmailError(fromCause)).toBeInstanceOf(GmailClientMismatchError);
+  });
+
+  it('keeps the other mappings', () => {
+    expect(toGmailError(gaxios(400, { error: 'invalid_grant' }))).toBeInstanceOf(GmailAuthError);
+    expect(toGmailError(gaxios(404, {}))).toBeInstanceOf(GmailMessageNotFoundError);
+    const other = gaxios(500, {});
+    expect(toGmailError(other)).toBe(other);
   });
 });

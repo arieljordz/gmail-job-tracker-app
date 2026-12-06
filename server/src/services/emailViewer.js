@@ -3,7 +3,14 @@ import { Application } from '../models/Application.js';
 import { StatusEvent } from '../models/StatusEvent.js';
 import { User } from '../models/User.js';
 import { decrypt } from './crypto.js';
-import { GmailApiDisabledError, GmailAuthError, GmailMessageNotFoundError, createGmailClient } from './gmailClient.js';
+import {
+  CLIENT_MISMATCH_MESSAGE,
+  GmailApiDisabledError,
+  GmailAuthError,
+  GmailClientMismatchError,
+  GmailMessageNotFoundError,
+  createGmailClient,
+} from './gmailClient.js';
 import { toEmailView } from './gmailParser.js';
 
 const notFound = (what) => new AppError(`${what} not found`, { status: 404, code: 'NOT_FOUND' });
@@ -45,6 +52,10 @@ export function createEmailViewer({ createGmail = createGmailClient } = {}) {
           code: 'GMAIL_REAUTH_REQUIRED',
         });
       }
+      if (err instanceof GmailClientMismatchError) {
+        // Not a revoked token: it belongs to another server's OAuth client, so keep it.
+        throw new AppError(CLIENT_MISMATCH_MESSAGE, { status: 503, code: 'GMAIL_CLIENT_MISMATCH' });
+      }
       if (err instanceof GmailMessageNotFoundError) {
         throw new AppError('This email is no longer in your Gmail.', { status: 404, code: 'EMAIL_NOT_FOUND' });
       }
@@ -54,10 +65,13 @@ export function createEmailViewer({ createGmail = createGmailClient } = {}) {
           { status: 503, code: 'GMAIL_API_DISABLED' },
         );
       }
-      throw new AppError('Could not load this email from Gmail. Please try again later.', {
+      const failure = new AppError('Could not load this email from Gmail. Please try again later.', {
         status: 502,
         code: 'GMAIL_FETCH_FAILED',
       });
+      // Logged by the error handler (never sent to the client), so the real cause is visible.
+      failure.cause = err;
+      throw failure;
     }
 
     return { ...toEmailView(message), gmailUrl: gmailWebUrl(user.email, event.gmailMessageId) };

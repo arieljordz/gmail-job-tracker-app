@@ -48,7 +48,7 @@ export default function EventEmail({ applicationId, eventId }) {
   const [open, setOpen] = useState(false);
   const { data: email, isFetching, isError, error, refetch } = useEventEmail(applicationId, eventId, { enabled: open });
   const code = error?.response?.data?.error?.code;
-  const canRetry = isError && !['GMAIL_NOT_CONNECTED', 'GMAIL_REAUTH_REQUIRED', 'EMAIL_NOT_FOUND', 'NO_EMAIL'].includes(code);
+  const canRetry = isError && !['GMAIL_NOT_CONNECTED', 'GMAIL_REAUTH_REQUIRED', 'EMAIL_NOT_FOUND', 'GMAIL_CLIENT_MISMATCH', 'NO_EMAIL'].includes(code);
 
   return (
     <div className="mt-1.5">
