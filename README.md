@@ -104,7 +104,7 @@ State-changing requests (`POST/PUT/PATCH/DELETE`) must carry an `Origin` (or `Re
 
 ### 1. Configure environment
 
-Create `.env` in the repository root:
+Create `server/.env`:
 
 ```ini
 PORT=5000
@@ -137,7 +137,9 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # JWT
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # TOKEN_ENCRYPTION_KEY (64 hex chars)
 ```
 
-The server reads `.env` at the repository root, or `.env.production` when started with `NODE_ENV=production` (a missing file is fine; real environment variables always win). All variables are server-side; nothing secret is exposed to the client bundle.
+The server reads `server/.env`, or `server/.env.production` when started with `NODE_ENV=production` (a missing file is fine; real environment variables always win). All of these are server-side; nothing secret is exposed to the client bundle.
+
+The client has its own optional `client/.env` (dev) and `client/.env.production` (build), loaded by Vite. They hold no secrets: `API_PROXY_TARGET` sets where the dev server proxies `/api` (default `http://localhost:5000`), and `VITE_API_URL` should stay unset so the browser always calls `/api` on its own origin.
 
 If local development and production share one database, use the same `TOKEN_ENCRYPTION_KEY` in both (otherwise each side can't decrypt the other's Google tokens), and set `SYNC_CRON_ENABLED=false` locally so only production runs the scheduled sync.
 
@@ -181,7 +183,7 @@ Runs the Jest + Supertest suite in `server/`. Google is replaced by an injected 
 
 ### Session cookies on localhost
 
-The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and Firefox accept `Secure` cookies on `http://localhost`; if your browser (e.g. Safari) doesn't, set `COOKIE_SECURE=false` in `.env` for local development only.
+The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and Firefox accept `Secure` cookies on `http://localhost`; if your browser (e.g. Safari) doesn't, set `COOKIE_SECURE=false` in `server/.env` for local development only.
 
 ## Google Cloud setup
 
@@ -200,7 +202,7 @@ The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and 
    http://localhost:5000/api/auth/google/callback
    ```
 
-7. Click **Create**. The dialog shows the **Client ID** and **Client secret** (you can also open the client later from **Credentials** to view or download them). Copy them into `.env`:
+7. Click **Create**. The dialog shows the **Client ID** and **Client secret** (you can also open the client later from **Credentials** to view or download them). Copy them into `server/.env`:
 
    ```env
    GOOGLE_CLIENT_ID=xxxxxxxx.apps.googleusercontent.com
@@ -273,11 +275,11 @@ Delete the `job-tracker-client` service, then:
 - [ ] Adding or editing an application saves (proves POST/PATCH pass through the rewrite)
 - [ ] Signing in lands on the board, and a refresh keeps you signed in
 - [ ] **Sync now** works, and Settings shows the last sync
-- [ ] `.env` is not committed (`git ls-files .env` prints nothing)
+- [ ] No env file is committed (`git ls-files "*.env*"` prints nothing)
 
 ## Security notes
 
 - Gmail access is **read-only** (`gmail.readonly`); no send/modify/delete scopes are ever requested.
 - Full email bodies are never stored, only subject, extracted fields and a short summary.
 - Google refresh tokens are encrypted at rest with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
-- Never commit `.env` or `.env.production`; both are git-ignored.
+- Never commit any `.env` or `.env.production` (in `server/` or `client/`); all are git-ignored.
