@@ -107,5 +107,11 @@ export function parseGmailMessage(message) {
     subject: getHeader(headers, 'Subject'),
     date,
     body: truncate(extractBody(message.payload)),
+    unread: isUnread(message),
   };
+}
+
+/** Gmail marks unread messages with the UNREAD label; no labels at all means read. */
+export function isUnread(message) {
+  return (message?.labelIds ?? []).includes('UNREAD');
 }

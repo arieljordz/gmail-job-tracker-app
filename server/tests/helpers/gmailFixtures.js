@@ -3,7 +3,8 @@ import { GmailMessageNotFoundError } from '../../src/services/gmailClient.js';
 
 export const b64url = (s) => Buffer.from(s, 'utf8').toString('base64url');
 
-export function gmailMessage({ id, from, subject, date, text, html, parts }) {
+/** Messages are unread unless `labelIds` says otherwise, like fresh mail in an inbox. */
+export function gmailMessage({ id, from, subject, date, text, html, parts, labelIds = ['INBOX', 'UNREAD'] }) {
   const when = new Date(date);
   const headers = [
     { name: 'From', value: from },
@@ -17,6 +18,7 @@ export function gmailMessage({ id, from, subject, date, text, html, parts }) {
   return {
     id,
     threadId: `thread-${id}`,
+    labelIds,
     internalDate: String(when.getTime()),
     payload: { mimeType: 'multipart/alternative', headers, parts: bodyParts },
   };
@@ -115,7 +117,7 @@ ${email.body}`;
 /** Fake Gmail client factory over an in-memory mailbox. */
 export function fakeGmail(messages, { listDelayMs = 0 } = {}) {
   const byId = new Map(messages.map((m) => [m.id, m]));
-  const state = { tokens: [], queries: [], fetched: [] };
+  const state = { tokens: [], queries: [], fetched: [], labelChecks: [] };
   const factory = (refreshToken) => {
     state.tokens.push(refreshToken);
     return {
@@ -129,7 +131,17 @@ export function fakeGmail(messages, { listDelayMs = 0 } = {}) {
         if (!byId.has(id)) throw new GmailMessageNotFoundError();
         return byId.get(id);
       },
+      async getMessageLabels(id) {
+        state.labelChecks.push(id);
+        if (!byId.has(id)) throw new GmailMessageNotFoundError();
+        return { id, labelIds: byId.get(id).labelIds ?? [] };
+      },
     };
   };
-  return { factory, state, add: (m) => byId.set(m.id, m) };
+  /** Simulates reading the message in Gmail. */
+  const markRead = (id) => {
+    const m = byId.get(id);
+    byId.set(id, { ...m, labelIds: (m.labelIds ?? []).filter((l) => l !== 'UNREAD') });
+  };
+  return { factory, state, add: (m) => byId.set(m.id, m), remove: (id) => byId.delete(id), markRead };
 }

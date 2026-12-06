@@ -1,7 +1,9 @@
 import pLimit from 'p-limit';
 import { env, isTest } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { Application } from '../models/Application.js';
 import { ProcessedEmail } from '../models/ProcessedEmail.js';
+import { StatusEvent } from '../models/StatusEvent.js';
 import { User } from '../models/User.js';
 import { applyJobEmail } from './applicationMatcher.js';
 import { decrypt } from './crypto.js';
@@ -12,7 +14,7 @@ import {
   GmailClientMismatchError,
   createGmailClient,
 } from './gmailClient.js';
-import { parseGmailMessage } from './gmailParser.js';
+import { isUnread, parseGmailMessage } from './gmailParser.js';
 import { createRuleClassifier } from './ruleClassifier.js';
 
 export const SEARCH_TERMS =
@@ -24,8 +26,64 @@ const EXCLUDE = '-category:promotions -category:social';
 const INCREMENTAL_OVERLAP_MS = 60 * 60 * 1000;
 export const LOCK_TTL_MS = 30 * 60 * 1000;
 
+/** Most flagged applications re-checked against Gmail's read state per sync. */
+export const REVIEW_CHECK_LIMIT = 200;
+
 function log(...args) {
   if (!isTest) console.log('[sync]', ...args);
+}
+
+/** Errors about the whole Gmail connection: stop the sync instead of skipping one message. */
+const isConnectionError = (err) =>
+  err instanceof GmailAuthError || err instanceof GmailApiDisabledError || err instanceof GmailClientMismatchError;
+
+/**
+ * Clears Needs review on Gmail-created applications whose creating email has
+ * since been read in Gmail. Per-message failures (deleted email, transient
+ * errors) leave the flag as it is.
+ */
+async function clearReviewForReadEmails(gmail, userId, limit) {
+  const flagged = await Application.find({ userId, origin: 'gmail', needsReview: true })
+    .sort({ _id: 1 })
+    .limit(REVIEW_CHECK_LIMIT)
+    .select('_id')
+    .lean();
+  if (!flagged.length) return 0;
+
+  // The application's first Gmail event is the email that created it.
+  const events = await StatusEvent.find({ userId, applicationId: { $in: flagged.map((a) => a._id) }, source: 'gmail' })
+    .sort({ date: 1, _id: 1 })
+    .select('applicationId gmailMessageId')
+    .lean();
+  const creatingEmail = new Map();
+  for (const e of events) {
+    const key = e.applicationId.toString();
+    if (!creatingEmail.has(key) && e.gmailMessageId) creatingEmail.set(key, e.gmailMessageId);
+  }
+
+  const read = await Promise.all(
+    [...creatingEmail].map(([applicationId, messageId]) =>
+      limit(async () => {
+        try {
+          return isUnread(await gmail.getMessageLabels(messageId)) ? null : applicationId;
+        } catch (err) {
+          if (isConnectionError(err)) throw err;
+          log(`could not check read state of ${messageId}:`, err.message);
+          return null;
+        }
+      }),
+    ),
+  );
+  const ids = read.filter(Boolean);
+  if (!ids.length) return 0;
+
+  // No timestamps: clearing a flag isn't activity, and matching relies on updatedAt.
+  const { modifiedCount } = await Application.updateMany(
+    { _id: { $in: ids }, userId, needsReview: true },
+    { $set: { needsReview: false } },
+    { timestamps: false },
+  );
+  return modifiedCount;
 }
 
 function toAppError(err) {
@@ -121,6 +179,11 @@ export function createGmailSync({
 
     try {
       const gmail = createGmail(decrypt(user.encryptedRefreshToken));
+      // At most `concurrency` Gmail requests in flight, for the read-state check and the fetches.
+      const limit = pLimit(concurrency);
+
+      const cleared = await clearReviewForReadEmails(gmail, user._id, limit);
+      if (cleared) log(`cleared needs-review on ${cleared} application(s) read in Gmail`);
 
       const ids = [...new Set(await gmail.listMessageIds(buildQuery(user.lastSyncedAt)))];
       stats.scanned = ids.length;
@@ -129,8 +192,7 @@ export function createGmailSync({
       const fresh = ids.filter((id) => !seen.has(id));
       stats.newEmails = fresh.length;
 
-      // Fetch + classify with at most `concurrency` messages in flight.
-      const limit = pLimit(concurrency);
+      // Fetch + classify.
       const outcomes = await Promise.all(
         fresh.map((id) =>
           limit(async () => {
@@ -138,13 +200,7 @@ export function createGmailSync({
             try {
               email = parseGmailMessage(await gmail.getMessage(id));
             } catch (err) {
-              if (
-                err instanceof GmailAuthError ||
-                err instanceof GmailApiDisabledError ||
-                err instanceof GmailClientMismatchError
-              ) {
-                throw err;
-              }
+              if (isConnectionError(err)) throw err;
               return { id, kind: 'retry', err };
             }
             try {

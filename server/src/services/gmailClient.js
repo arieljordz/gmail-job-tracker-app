@@ -113,5 +113,11 @@ export function createGmailClient(refreshToken) {
       const { data } = await call(() => gmail.users.messages.get({ userId: 'me', id, format: 'full' }));
       return data;
     },
+
+    /** Labels only (no headers or body): enough to tell whether the message is read. */
+    async getMessageLabels(id) {
+      const { data } = await call(() => gmail.users.messages.get({ userId: 'me', id, format: 'minimal' }));
+      return { id: data.id, labelIds: data.labelIds ?? [] };
+    },
   };
 }

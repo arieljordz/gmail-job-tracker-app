@@ -76,7 +76,8 @@ export async function applyJobEmail(userId, email, classification) {
       appliedAt: email.date,
       source: guessSource(email.from),
       origin: 'gmail',
-      needsReview: true,
+      // An email already read in Gmail has been seen, so it needs no review here.
+      needsReview: email.unread !== false,
     });
     await StatusEvent.create({ ...event, applicationId: application._id });
     return 'created';

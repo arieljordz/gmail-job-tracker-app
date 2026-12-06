@@ -387,3 +387,84 @@ describe('sync API', () => {
     expect((await send()).status).toBe(429);
   });
 });
+
+describe('Gmail read state and Needs review', () => {
+  const read = (message) => ({ ...message, labelIds: ['INBOX'] });
+  const flags = async () =>
+    Object.fromEntries((await Application.find({ userId: jane._id }).lean()).map((a) => [a.company, a.needsReview]));
+
+  it('creates applications from read emails without Needs review, and from unread ones with it', async () => {
+    const unlabelled = { ...SAMPLE.workdayGlobex, labelIds: undefined }; // archived, read, no labels
+    const { sync } = setup([SAMPLE.stripeConfirmation, unlabelled]);
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': false });
+
+    await Application.deleteMany({});
+    await StatusEvent.deleteMany({});
+    await ProcessedEmail.deleteMany({});
+    const second = setup([read(SAMPLE.stripeConfirmation)]);
+    await second.sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: false });
+  });
+
+  it('clears Needs review on a later sync once the creating email is read in Gmail, without touching updatedAt', async () => {
+    const { gmail, sync } = setup([SAMPLE.stripeConfirmation, SAMPLE.workdayGlobex]);
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': true });
+    const before = await Application.findOne({ company: 'Stripe' }).lean();
+
+    gmail.markRead('msg-stripe-applied');
+    await sync.syncUser(jane._id);
+
+    expect(await flags()).toEqual({ Stripe: false, 'Globex Corporation': true });
+    const after = await Application.findOne({ company: 'Stripe' }).lean();
+    expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+  });
+
+  it('checks the email that created the application, not later ones', async () => {
+    const { gmail, sync } = setup([SAMPLE.stripeConfirmation, SAMPLE.stripeRejectionNoRole]);
+    await sync.syncUser(jane._id);
+    gmail.markRead('msg-stripe-rejected');
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true });
+    expect(gmail.state.labelChecks).toEqual(['msg-stripe-applied']);
+  });
+
+  it('keeps the flag when the creating email was deleted from Gmail, and the sync carries on', async () => {
+    const { gmail, sync } = setup([SAMPLE.stripeConfirmation]);
+    await sync.syncUser(jane._id);
+    gmail.remove('msg-stripe-applied');
+    gmail.add(SAMPLE.workdayGlobex);
+
+    const stats = await sync.syncUser(jane._id);
+    expect(stats).toMatchObject({ created: 1, errors: 0 });
+    expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': true });
+  });
+
+  it('only checks Gmail-created applications that are still flagged', async () => {
+    await Application.create([
+      { userId: jane._id, company: 'Manual Co', role: 'Dev', origin: 'manual', needsReview: true },
+      { userId: jane._id, company: 'Reviewed Co', role: 'Dev', origin: 'gmail', needsReview: false },
+    ]);
+    const { gmail, sync } = setup([]);
+    await sync.syncUser(jane._id);
+    expect(gmail.state.labelChecks).toEqual([]);
+    expect(await flags()).toEqual({ 'Manual Co': true, 'Reviewed Co': false });
+  });
+
+  it('stops the sync when Gmail access is revoked during the check', async () => {
+    const { gmail, sync } = setup([SAMPLE.stripeConfirmation]);
+    await sync.syncUser(jane._id);
+    const revoked = createGmailSync({
+      createGmail: (token) => ({
+        ...gmail.factory(token),
+        getMessageLabels: async () => {
+          throw new GmailAuthError();
+        },
+      }),
+      classifier: fakeClassifier(),
+    });
+    await expect(revoked.syncUser(jane._id)).rejects.toMatchObject({ code: 'GMAIL_REAUTH_REQUIRED' });
+    expect(await flags()).toEqual({ Stripe: true });
+  });
+});
