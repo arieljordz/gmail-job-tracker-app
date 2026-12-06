@@ -150,7 +150,8 @@ describe('matching and status progression', () => {
 
     expect(await sync.syncUser(jane._id)).toMatchObject({ created: 0, updated: 1 });
     const app = await Application.findById(manual._id).lean();
-    expect(app).toMatchObject({ status: 'Interview', origin: 'manual', needsReview: false });
+    // The email is unread, so the application now needs review.
+    expect(app).toMatchObject({ status: 'Interview', origin: 'manual', needsReview: true });
     expect(await StatusEvent.find({ applicationId: manual._id }).lean()).toEqual([
       expect.objectContaining({ status: 'Applied', source: 'gmail', gmailMessageId: 'a1' }),
     ]);
@@ -421,13 +422,37 @@ describe('Gmail read state and Needs review', () => {
     expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
   });
 
-  it('checks the email that created the application, not later ones', async () => {
+  it('keeps the flag while any linked email is unread, and clears it once all are read', async () => {
     const { gmail, sync } = setup([SAMPLE.stripeConfirmation, SAMPLE.stripeRejectionNoRole]);
     await sync.syncUser(jane._id);
+
+    gmail.markRead('msg-stripe-applied');
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true }); // the rejection is still unread
+    // Newest first, stopping at the first unread one.
+    expect(gmail.state.labelChecks).toEqual(['msg-stripe-rejected']);
+
     gmail.markRead('msg-stripe-rejected');
     await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: false });
+  });
+
+  it('flags a reviewed application again when a new unread email arrives, but not for a read one', async () => {
+    const { gmail, sync } = setup([read(SAMPLE.stripeConfirmation)]);
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: false });
+
+    gmail.add(read(SAMPLE.workdayGlobex));
+    gmail.add(SAMPLE.stripeRejectionNoRole);
+    await sync.syncUser(jane._id);
+    expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': false });
+  });
+
+  it('flags a manually added application when an unread email is matched to it', async () => {
+    await Application.create({ userId: jane._id, company: 'Stripe', role: 'Backend Engineer', origin: 'manual' });
+    const { sync } = setup([SAMPLE.stripeConfirmation]);
+    await sync.syncUser(jane._id);
     expect(await flags()).toEqual({ Stripe: true });
-    expect(gmail.state.labelChecks).toEqual(['msg-stripe-applied']);
   });
 
   it('keeps the flag when the creating email was deleted from Gmail, and the sync carries on', async () => {
@@ -441,7 +466,7 @@ describe('Gmail read state and Needs review', () => {
     expect(await flags()).toEqual({ Stripe: true, 'Globex Corporation': true });
   });
 
-  it('only checks Gmail-created applications that are still flagged', async () => {
+  it('only checks flagged applications that have linked Gmail emails', async () => {
     await Application.create([
       { userId: jane._id, company: 'Manual Co', role: 'Dev', origin: 'manual', needsReview: true },
       { userId: jane._id, company: 'Reviewed Co', role: 'Dev', origin: 'gmail', needsReview: false },

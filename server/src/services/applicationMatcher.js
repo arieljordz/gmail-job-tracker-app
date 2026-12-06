@@ -85,6 +85,8 @@ export async function applyJobEmail(userId, email, classification) {
 
   if (!match.role && role) match.role = role;
   match.status = nextStatus(match.status, status);
+  // Needs review = the application has an unread email; a new unread one flags it again.
+  if (email.unread !== false) match.needsReview = true;
   // Touch updatedAt so "most recently updated" reflects email activity too.
   match.updatedAt = new Date();
   await match.save();

@@ -38,43 +38,56 @@ const isConnectionError = (err) =>
   err instanceof GmailAuthError || err instanceof GmailApiDisabledError || err instanceof GmailClientMismatchError;
 
 /**
- * Clears Needs review on Gmail-created applications whose creating email has
- * since been read in Gmail. Per-message failures (deleted email, transient
- * errors) leave the flag as it is.
+ * Clears Needs review on applications whose linked Gmail emails have all been
+ * read in Gmail since. Checks newest first and stops at the first unread one.
+ * A failed check (deleted email, transient error) leaves the flag as it is.
  */
 async function clearReviewForReadEmails(gmail, userId, limit) {
-  const flagged = await Application.find({ userId, origin: 'gmail', needsReview: true })
+  const flagged = await Application.find({ userId, needsReview: true })
     .sort({ _id: 1 })
     .limit(REVIEW_CHECK_LIMIT)
     .select('_id')
     .lean();
   if (!flagged.length) return 0;
 
-  // The application's first Gmail event is the email that created it.
-  const events = await StatusEvent.find({ userId, applicationId: { $in: flagged.map((a) => a._id) }, source: 'gmail' })
-    .sort({ date: 1, _id: 1 })
+  const events = await StatusEvent.find({
+    userId,
+    applicationId: { $in: flagged.map((a) => a._id) },
+    source: 'gmail',
+    gmailMessageId: { $ne: null },
+  })
+    .sort({ date: -1, _id: -1 })
     .select('applicationId gmailMessageId')
     .lean();
-  const creatingEmail = new Map();
+  const emailsByApp = new Map();
   for (const e of events) {
     const key = e.applicationId.toString();
-    if (!creatingEmail.has(key) && e.gmailMessageId) creatingEmail.set(key, e.gmailMessageId);
+    if (!emailsByApp.has(key)) emailsByApp.set(key, []);
+    emailsByApp.get(key).push(e.gmailMessageId);
   }
 
-  const read = await Promise.all(
-    [...creatingEmail].map(([applicationId, messageId]) =>
-      limit(async () => {
-        try {
-          return isUnread(await gmail.getMessageLabels(messageId)) ? null : applicationId;
-        } catch (err) {
-          if (isConnectionError(err)) throw err;
-          log(`could not check read state of ${messageId}:`, err.message);
-          return null;
-        }
-      }),
-    ),
+  /** True when the message is read; false when unread or it couldn't be checked. */
+  const isRead = (messageId) =>
+    limit(async () => {
+      try {
+        return !isUnread(await gmail.getMessageLabels(messageId));
+      } catch (err) {
+        if (isConnectionError(err)) throw err;
+        log(`could not check read state of ${messageId}:`, err.message);
+        return false;
+      }
+    });
+
+  // Applications with no linked Gmail email are left alone.
+  const results = await Promise.all(
+    [...emailsByApp].map(async ([applicationId, messageIds]) => {
+      for (const id of messageIds) {
+        if (!(await isRead(id))) return null;
+      }
+      return applicationId;
+    }),
   );
-  const ids = read.filter(Boolean);
+  const ids = results.filter(Boolean);
   if (!ids.length) return 0;
 
   // No timestamps: clearing a flag isn't activity, and matching relies on updatedAt.
