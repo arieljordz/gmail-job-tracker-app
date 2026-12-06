@@ -1,5 +1,5 @@
-# Render Blueprint for the API (https://render.com/docs/blueprint-spec).
-# The client is deployed separately on Vercel; see README "Deployment".
+# Render Blueprint for the API and the client (https://render.com/docs/blueprint-spec).
+# Vercel can host the client instead; see README "Deployment".
 services:
   - type: web
     name: job-tracker-api
@@ -13,11 +13,14 @@ services:
         value: production
       - key: NODE_VERSION
         value: "22"
+      # Render's proxy in front of the API plus the static site's /api rewrite.
       - key: TRUST_PROXY
         value: "2"
       - key: JWT_SECRET
         generateValue: true
       # Values below are entered in the Render dashboard (never committed).
+      # CLIENT_URL: https://job-tracker-client.onrender.com (the static site's URL)
+      # GOOGLE_REDIRECT_URI: https://job-tracker-client.onrender.com/api/auth/google/callback
       - key: MONGODB_URI
         sync: false
       - key: CLIENT_URL
@@ -30,3 +33,24 @@ services:
         sync: false
       - key: GOOGLE_REDIRECT_URI
         sync: false
+
+  # React client. The browser only talks to this site: /api/* is proxied to the
+  # API, so the SameSite=Lax session cookie stays first-party. Leave VITE_API_URL unset.
+  - type: web
+    name: job-tracker-client
+    runtime: static
+    rootDir: client
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+    routes:
+      # If Render gives the API a different URL (name taken), update this host.
+      - type: rewrite
+        source: /api/*
+        destination: https://job-tracker-api.onrender.com/api/*
+      # SPA fallback for client-side routes.
+      - type: rewrite
+        source: /*
+        destination: /index.html

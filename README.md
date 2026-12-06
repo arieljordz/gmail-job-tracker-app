@@ -117,7 +117,7 @@ TOKEN_ENCRYPTION_KEY=
 # Secure cookies work on http://localhost in Chrome/Edge/Firefox; false only for e.g. Safari.
 COOKIE_SECURE=true
 SESSION_TTL_DAYS=7
-# Production only: 1 = Render/Railway, 2 = also behind the Vercel /api rewrite.
+# Production only: 1 = Render/Railway, 2 = also behind the client's /api rewrite (Render static site or Vercel).
 TRUST_PROXY=1
 
 GOOGLE_CLIENT_ID=
@@ -220,11 +220,11 @@ The session cookie is `httpOnly`, `SameSite=Lax` and `Secure`. Chrome, Edge and 
 
 ## Deployment
 
-The API goes to **Render** (or Railway), the client to **Vercel**, and the database to **MongoDB Atlas**.
+The API goes to a **Render** web service (or Railway), the client to a **Render** static site (or **Vercel**), and the database to **MongoDB Atlas**. `render.yaml` sets up both Render services.
 
 ### Why the client proxies `/api`
 
-The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site API calls (`*.vercel.app` → `*.onrender.com`). So the browser only ever talks to the Vercel domain: `client/vercel.json` rewrites `/api/*` to the API. The cookie, the OAuth redirect and the Origin check all stay on one site, and `VITE_API_URL` stays unset.
+The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site API calls. Two `*.onrender.com` subdomains count as different sites (as do `*.vercel.app` → `*.onrender.com`). So the browser only ever talks to the client's domain, which rewrites `/api/*` to the API (`routes` in `render.yaml` on Render, `client/vercel.json` on Vercel). The cookie, the OAuth redirect and the Origin check all stay on one site, and `VITE_API_URL` stays unset.
 
 ### 1. MongoDB Atlas
 
@@ -232,27 +232,31 @@ The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site A
 2. **Network Access:** Render and Railway have no fixed outbound IPs on their basic plans, so allow `0.0.0.0/0`. The database user's password is what protects it, so make it long and random.
 3. Copy the `mongodb+srv://…/job-tracker-db?…` connection string.
 
-### 2. API on Render
+### 2. API and client on Render
 
-1. In Render: **New → Blueprint**, pick this repository. `render.yaml` creates the `job-tracker-api` web service (root `server/`, `npm ci --omit=dev`, `npm start`, health check `/api/health`, and a generated `JWT_SECRET`).
+1. In Render: **New → Blueprint**, pick this repository. `render.yaml` creates:
+   - `job-tracker-api`, a web service (root `server/`, `npm ci --omit=dev`, `npm start`, health check `/api/health`, and a generated `JWT_SECRET`);
+   - `job-tracker-client`, a static site (root `client/`, `npm ci && npm run build`, publishes `dist`) that rewrites `/api/*` to `https://job-tracker-api.onrender.com` and everything else to `index.html`. If Render gives the API a different URL, update that rewrite in `render.yaml` (or the static site's **Redirects/Rewrites** tab).
 2. Fill in the variables it asks for:
 
    | Variable | Value |
    |---|---|
    | `MONGODB_URI` | Atlas connection string |
-   | `CLIENT_URL` | `https://<your-app>.vercel.app` (no trailing slash) |
-   | `GOOGLE_REDIRECT_URI` | `https://<your-app>.vercel.app/api/auth/google/callback` (the **Vercel** domain) |
+   | `CLIENT_URL` | The client's URL, e.g. `https://job-tracker-client.onrender.com` (no trailing slash) |
+   | `GOOGLE_REDIRECT_URI` | `<CLIENT_URL>/api/auth/google/callback` (the **client** domain, not the API's) |
    | `TOKEN_ENCRYPTION_KEY` | 64 hex characters (see *Configure environment* above). Keep it: changing it makes stored Google tokens unreadable, and users must reconnect Gmail |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from Google Cloud |
 
-   `NODE_ENV=production` makes the server refuse to start if any sign-in variable is missing. `TRUST_PROXY=2` counts Vercel's proxy plus Render's, so rate limits see the visitor's IP.
-3. Note the service URL, e.g. `https://job-tracker-api.onrender.com`, and check `/api/health` returns `"db":"connected"`.
+   `NODE_ENV=production` makes the server refuse to start if any sign-in variable is missing. `TRUST_PROXY=2` counts the client's `/api` rewrite plus Render's proxy, so rate limits see the visitor's IP.
+3. Open `/api/health` on the **client** URL and check it returns `"db":"connected"` (this proves the rewrite works).
 
 **On Railway:** create a service from the repo with root directory `server`, start command `npm start`, and the same variables (set `NODE_ENV=production`, `TRUST_PROXY=2`, and generate `JWT_SECRET` yourself).
 
 **Scheduled sync:** the 6-hourly sync runs inside the API process. Render's free instances sleep after 15 minutes without traffic, so scheduled syncs only run while it's awake; **Sync now** always works. Use a paid (always-on) instance if you want reliable background syncing. Run exactly one instance, or set `SYNC_CRON_ENABLED=false` on the others.
 
-### 3. Client on Vercel
+### 3. Client on Vercel (instead of the Render static site)
+
+Delete the `job-tracker-client` service, then:
 
 1. In `client/vercel.json`, replace `YOUR-API-HOST` with the API host from step 2 (e.g. `job-tracker-api.onrender.com`), and commit.
 2. In Vercel: **Add New → Project**, import the repo, set **Root Directory** to `client`. Vercel detects Vite (`npm run build`, output `dist`). Don't set `VITE_API_URL`.
@@ -260,12 +264,13 @@ The session cookie is `SameSite=Lax`, and browsers don't send it on cross-site A
 
 ### 4. Google Cloud for production
 
-1. In your OAuth client, add the authorized redirect URI `https://<your-app>.vercel.app/api/auth/google/callback` (keep the localhost one for development).
+1. In your OAuth client, add the authorized redirect URI `<CLIENT_URL>/api/auth/google/callback` (keep the localhost one for development).
 2. While the app is in **Testing**, only listed test users can sign in and Google refresh tokens expire after 7 days (reconnect Gmail weekly). Publishing for other users requires Google's verification, because `gmail.readonly` is a restricted scope.
 
 ### Production checklist
 
-- [ ] `/api/health` on the Vercel domain returns `ok` (proves the rewrite works)
+- [ ] `/api/health` on the client domain returns `ok` (proves the rewrite works)
+- [ ] Adding or editing an application saves (proves POST/PATCH pass through the rewrite)
 - [ ] Signing in lands on the board, and a refresh keeps you signed in
 - [ ] **Sync now** works, and Settings shows the last sync
 - [ ] `.env` is not committed (`git ls-files .env` prints nothing)
