@@ -63,8 +63,8 @@ Only one sync runs per user at a time (atomic lock on the user document; a lock 
 | `q` | `stripe` | Case-insensitive text search over company, role, location, notes, tags, contact name |
 | `from`, `to` | `2026-11-01` | Applied-date range, inclusive (date-only values are whole UTC days) |
 | `needsReview` | `true` | Only Gmail imports awaiting review |
-| `sort` | `-appliedAt` | `appliedAt`, `company`, `role`, `status` (pipeline order), `source`, `createdAt`, `updatedAt`; `-` = descending |
-| `page`, `limit` | `2`, `20` | `limit` max 100 |
+| `sort` | `-appliedAt` | `appliedAt`, `company`, `role`, `status` (pipeline order), `source`, `createdAt`, `updatedAt`, `emailCount`; `-` = descending. Omitted (or `default`): Needs review first, then newest applied |
+| `page`, `limit` | `2`, `20` | `limit` max 100, or `all` for one page of up to 1,000 (default 20) |
 
 Response: `{ items, page, limit, total, totalPages }`. Every query is scoped to the signed-in user; another user's application id returns `404`.
 

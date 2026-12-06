@@ -45,7 +45,11 @@ const emailCountStages = [
   { $project: { _emails: 0 } },
 ];
 
-const sortsByEmailCount = (query) => query.sort.replace(/^-/, '') === 'emailCount';
+/** The default view lists Needs review (unread) applications first, newest applied first within each group. */
+const DEFAULT_SORT = '-appliedAt';
+const effectiveSort = (sort) => (sort === 'default' ? DEFAULT_SORT : sort);
+
+const sortsByEmailCount = (query) => effectiveSort(query.sort).replace(/^-/, '') === 'emailCount';
 
 /** Count after paging, unless sorting by it already added the count to every row. */
 const emailCountAfterPaging = (query) => (sortsByEmailCount(query) ? [] : emailCountStages);
@@ -68,8 +72,8 @@ function filteredSortedStages(userId, query) {
     match.$or = [{ company: rx }, { role: rx }, { location: rx }, { notes: rx }, { tags: rx }, { 'contact.name': rx }];
   }
 
-  const direction = sort.startsWith('-') ? -1 : 1;
-  const field = sort.replace(/^-/, '');
+  const direction = effectiveSort(sort).startsWith('-') ? -1 : 1;
+  const field = effectiveSort(sort).replace(/^-/, '');
   // Status sorts by pipeline order, not alphabetically.
   const sortKey = field === 'status' ? '_statusRank' : field;
 
@@ -90,7 +94,13 @@ function filteredSortedStages(userId, query) {
         ]
       : []),
     ...(sortsByEmailCount(query) ? emailCountStages : []),
-    { $sort: { [sortKey]: direction, _id: direction } },
+    {
+      $sort: {
+        ...(sort === 'default' && { needsReview: -1 }),
+        [sortKey]: direction,
+        _id: direction,
+      },
+    },
   ];
 }
 

@@ -184,6 +184,15 @@ describe('GET /api/applications', () => {
     expect(companies(res)).toEqual(['beta labs', 'Cobalt']);
   });
 
+  it('by default lists Needs review (unread) first, newest applied first within each group', async () => {
+    await Application.updateOne({ userId: jane._id, company: 'Acme' }, { needsReview: true });
+    const expected = ['Delta', 'Acme', 'Cobalt', 'beta labs'];
+    expect(companies(await as(jane).get('/api/applications'))).toEqual(expected);
+    expect(companies(await as(jane).get('/api/applications?sort=default'))).toEqual(expected);
+    // An explicit sort, even the same column, is a plain sort.
+    expect(companies(await as(jane).get('/api/applications?sort=-appliedAt'))).toEqual(['Delta', 'Cobalt', 'beta labs', 'Acme']);
+  });
+
   it('sorts company case-insensitively and status by pipeline order', async () => {
     expect(companies(await as(jane).get('/api/applications?sort=company'))).toEqual(['Acme', 'beta labs', 'Cobalt', 'Delta']);
     expect(companies(await as(jane).get('/api/applications?sort=status'))).toEqual(['Acme', 'beta labs', 'Delta', 'Cobalt']);

@@ -24,8 +24,10 @@ const COLUMNS = [
   { key: 'location', label: 'Location', sortable: false },
 ];
 
-const PAGE_SIZES = ['2', '10', '15', '20', 'all'];
-const DEFAULT_PAGE_SIZE = '20';
+const PAGE_SIZES = ['5', '10', '15', '20', 'all'];
+const DEFAULT_PAGE_SIZE = '10';
+/** What the default view's header shows as sorted. */
+const DEFAULT_SORT = '-appliedAt';
 const FILTER_KEYS = ['q', 'status', 'source', 'from', 'to'];
 
 const inputClass =
@@ -40,7 +42,8 @@ function useListParams() {
     source: params.get('source') ?? '',
     from: params.get('from') ?? '',
     to: params.get('to') ?? '',
-    sort: params.get('sort') ?? '-appliedAt',
+    // Empty = the server's default view: Needs review first, then newest applied.
+    sort: params.get('sort') ?? '',
     page: Number(params.get('page')) || 1,
     limit: PAGE_SIZES.includes(params.get('limit')) ? params.get('limit') : DEFAULT_PAGE_SIZE,
   };
@@ -272,7 +275,7 @@ export default function ApplicationsPage() {
               <thead className="bg-slate-50 dark:bg-slate-800/60">
                 <tr>
                   {COLUMNS.map((c) => (
-                    <SortHeader key={c.key} column={c} sort={state.sort} onSort={(sort) => update({ sort })} />
+                    <SortHeader key={c.key} column={c} sort={state.sort || DEFAULT_SORT} onSort={(sort) => update({ sort })} />
                   ))}
                   <th scope="col" className="px-4 py-3">
                     <span className="sr-only">Actions</span>

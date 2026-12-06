@@ -100,10 +100,14 @@ export const listApplicationsQuery = z
     from: dateParam.optional(),
     to: dateParam.optional(),
     needsReview: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+    // Without a sort, `default`: Needs review first, then newest applied.
     sort: z
       .string()
-      .regex(new RegExp(`^-?(${SORT_FIELDS.join('|')})$`), `sort must be one of ${SORT_FIELDS.join(', ')} (prefix - for descending)`)
-      .default('-appliedAt'),
+      .regex(
+        new RegExp(`^(default|-?(${SORT_FIELDS.join('|')}))$`),
+        `sort must be default or one of ${SORT_FIELDS.join(', ')} (prefix - for descending)`,
+      )
+      .default('default'),
     page: z.coerce.number().int().min(1).default(1),
     // `all` is one page of up to LIST_ALL_LIMIT rows (paging still works beyond that).
     limit: z
