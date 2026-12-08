@@ -26,6 +26,8 @@ const userSchema = new mongoose.Schema(
           updated: Number,
           skipped: Number,
           errors: Number,
+          // Emails the keyword rules turned away that a local Ollama sync re-read.
+          aiRechecked: Number,
           error: { type: String, default: null },
           trigger: { type: String, enum: ['manual', 'scheduled'] },
           startedAt: Date,

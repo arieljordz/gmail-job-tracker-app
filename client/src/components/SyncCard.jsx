@@ -76,6 +76,11 @@ export default function SyncCard() {
               ))}
             </dl>
           )}
+          {!result.error && result.aiRechecked > 0 && (
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              {result.aiRechecked} {result.aiRechecked === 1 ? 'email' : 'emails'} re-checked by AI (local Ollama)
+            </p>
+          )}
           {result.trigger && (
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
               {result.trigger === 'scheduled' ? 'Scheduled' : 'Manual'} sync

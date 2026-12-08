@@ -47,6 +47,16 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   SYNC_HISTORY_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
 
+  // Email classifier: keyword rules (default, works anywhere) or a local Ollama
+  // model. Set CLASSIFIER=ollama only where Ollama runs (your own PC).
+  CLASSIFIER: z.enum(['rules', 'ollama']).default('rules'),
+  OLLAMA_URL: z.url().default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z.string().trim().min(1).default('qwen2.5:3b'),
+  // Model layers on the GPU; 0 = CPU only (e.g. when the GPU driver is too old). Unset: Ollama decides.
+  OLLAMA_NUM_GPU: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).optional()),
+  // Most emails the keyword rules turned away that one Ollama sync re-reads.
+  OLLAMA_RECHECK_LIMIT: z.coerce.number().int().min(0).max(1000).default(100),
+
   // Session cookie. `secure` works on http://localhost in Chrome/Firefox/Edge;
   // set COOKIE_SECURE=false only if a local browser (e.g. Safari) rejects it.
   COOKIE_SECURE: z

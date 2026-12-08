@@ -1,6 +1,6 @@
 # Job Application Tracker
 
-Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only). Emails are classified by free, offline keyword rules: no AI service or paid API is involved.
+Track job applications and automatically import application updates (confirmations, assessments, interviews, offers, rejections) from Gmail, using the Gmail API (read-only). Emails are classified by free, offline keyword rules: no AI service or paid API is involved. Optionally, a server running on your own PC can use a local [Ollama](https://ollama.com) model instead (see [Local LLM classifier](#local-llm-classifier-ollama)); emails still never leave your machine.
 
 > **Status:** All seven milestones are done: Google sign-in, applications CRUD with table view and CSV export, Kanban board with a history drawer, Gmail auto-import (Sync now + every 6 hours), dashboard, follow-up reminders and account settings, plus dark mode, accessibility polish and deployment configuration.
 
@@ -14,6 +14,19 @@ Track job applications and automatically import application updates (confirmatio
 6. **Errors.** Gmail calls retry with exponential backoff on 429/5xx. An email the classifier fails on is recorded as `error` and not retried. If the Gmail API is disabled in your Google Cloud project, sync stops with a message saying so. Emails that failed for transient reasons are retried on the next sync. If Google reports the token revoked, Gmail is marked disconnected.
 
 Only one sync runs per user at a time (atomic lock on the user document; a lock older than 30 minutes is treated as abandoned). The scheduler (`SYNC_CRON`, default every 6 hours) must run in a single API process: set `SYNC_CRON_ENABLED=false` on any additional instances.
+
+### Local LLM classifier (Ollama)
+
+The keyword rules miss unusual wording. A server running on your own PC can use a local model through [Ollama](https://ollama.com) instead. Nothing is sent to a cloud service, and it costs nothing. The deployed server (Render) can't reach Ollama on your PC, so it keeps the keyword rules. Both write to the same database, so emails your PC classifies show up on the deployed site and your phone.
+
+1. Install Ollama (`winget install Ollama.Ollama` on Windows) and pull a model: `ollama pull qwen2.5:3b` (about 2 GB). A 3B model fits a 4 GB GPU and takes a second or two per email, or about 7 seconds on a CPU. Larger models read better but are slower. If Ollama fails with a CUDA error such as "PTX was compiled with an unsupported toolchain", update the NVIDIA driver, or set `OLLAMA_NUM_GPU=0` to use the CPU. On a CPU, a lower `OLLAMA_RECHECK_LIMIT` (such as 30) keeps **Sync now** to a few minutes.
+2. In your local `server/.env` only, set `CLASSIFIER=ollama`. Leave it unset on Render.
+3. Run the server locally and click **Sync now**.
+
+How it works:
+- **New emails** go through the job-alert filter, then the model. The model sees the sender, subject, date and the first 3,000 characters of the body, and returns the same company/role/status result as the rules.
+- **Second look.** Each local sync also re-reads up to `OLLAMA_RECHECK_LIMIT` (100) emails the keyword rules turned away (`not_job` or `error`), newest first, including ones from past syncs or from Render. This is how the LLM catches emails Render's scheduled sync saw first. Each email gets one second look. Emails the rules already turned into applications aren't touched. The sync card shows how many emails were re-checked by AI.
+- **Fallback.** If Ollama isn't running or the model isn't pulled, the sync uses the keyword rules and logs a warning. An email the model fails on uses the rules too. `ProcessedEmail.classifiedBy` records which one decided (`rules` or `ollama`).
 
 ## Board and details
 
@@ -129,6 +142,14 @@ SYNC_CRON=0 */6 * * *
 # Run the scheduler in exactly one API process.
 SYNC_CRON_ENABLED=true
 SYNC_HISTORY_DAYS=180
+
+# Email classifier: rules (default) or ollama (only where Ollama runs, i.e. your PC).
+CLASSIFIER=rules
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:3b
+OLLAMA_RECHECK_LIMIT=100
+# 0 = run the model on the CPU only. Unset: Ollama uses the GPU if it can.
+OLLAMA_NUM_GPU=
 ```
 
 The defaults for `PORT`, `CLIENT_URL` and `MONGODB_URI` work with a local MongoDB. Sign-in additionally needs `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the three `GOOGLE_*` values (see [Google Cloud setup](#google-cloud-setup)); until they are set, "Sign in with Google" shows a "not configured" message. Generate the secrets with:

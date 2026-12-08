@@ -161,7 +161,7 @@ const GENERIC_SENDER_WORDS =
 
 const LEGAL_SUFFIX = /[\s,]+(inc|llc|ltd|limited|pte|plc|gmbh|corp|co|s\.?a|b\.?v|ag|pty)\.?$/i;
 
-function cleanCompany(name) {
+export function cleanCompany(name) {
   let n = (name ?? '').replace(/\s+/g, ' ').trim();
   while (LEGAL_SUFFIX.test(n)) n = n.replace(LEGAL_SUFFIX, '').trim();
   if (n.length < 2 || n.length > 80) return null;
@@ -211,7 +211,7 @@ function domainName(domain) {
 
 const titleCase = (s) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-function companyFromSender(from) {
+export function companyFromSender(from) {
   const { display, local, domain } = parseSender(from);
   const root = domainName(domain);
 
@@ -260,7 +260,7 @@ function roleFromText(text, company) {
 
 // ---- summary --------------------------------------------------------------------------
 
-function summarize(status, company, role) {
+export function summarize(status, company, role) {
   const forRole = role ? ` for ${role}` : '';
   switch (status) {
     case 'Applied': return `${company} confirmed the application${forRole}.`;
@@ -276,8 +276,11 @@ function summarize(status, company, role) {
 
 const NOT_JOB = (summary) => ({ is_job_application: false, company: null, role: null, status: null, summary });
 
+/** Job alerts and newsletters: never about one of the user's applications. */
+export const isAlertEmail = ({ from = '', subject = '' } = {}) => ALERT_SUBJECT.test(subject) || ALERT_SENDER.test(from);
+
 export function classifyByRules({ from = '', subject = '', body = '' } = {}) {
-  if (ALERT_SUBJECT.test(subject) || ALERT_SENDER.test(from)) return NOT_JOB('Job alert or newsletter.');
+  if (isAlertEmail({ from, subject })) return NOT_JOB('Job alert or newsletter.');
 
   const text = `${subject}\n${body}`;
   if (!JOB_CONTEXT.test(text)) return NOT_JOB('No job application keywords found.');

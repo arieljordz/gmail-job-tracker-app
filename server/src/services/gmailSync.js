@@ -12,10 +12,12 @@ import {
   GmailApiDisabledError,
   GmailAuthError,
   GmailClientMismatchError,
+  GmailMessageNotFoundError,
   createGmailClient,
 } from './gmailClient.js';
+import { createEmailClassifier } from './emailClassifier.js';
 import { isUnread, parseGmailMessage } from './gmailParser.js';
-import { createRuleClassifier } from './ruleClassifier.js';
+import { OllamaUnavailableError } from './ollamaClassifier.js';
 
 export const SEARCH_TERMS =
   '("thank you for applying" OR "thanks for applying" OR "application received" OR "we received your application" OR "your application" OR "application status" OR "unfortunately" OR "interview" OR "offer letter" OR "assessment")';
@@ -146,12 +148,17 @@ async function processedIdSet(userId, ids) {
   return seen;
 }
 
-function recordProcessed(userId, gmailMessageId, result) {
+function recordProcessed(userId, gmailMessageId, result, classifiedBy = 'rules') {
   return ProcessedEmail.updateOne(
     { userId, gmailMessageId },
-    { $setOnInsert: { result, processedAt: new Date() } },
+    { $setOnInsert: { result, classifiedBy, processedAt: new Date() } },
     { upsert: true },
   );
+}
+
+/** Marks an email as read by the LLM, so the second look never repeats it. */
+function recordRechecked(userId, gmailMessageId, result) {
+  return ProcessedEmail.updateOne({ userId, gmailMessageId }, { $set: { classifiedBy: 'ollama', ...(result && { result }) } });
 }
 
 /**
@@ -163,11 +170,85 @@ export function createGmailSync({
   createGmail = createGmailClient,
   classifier,
   historyDays = env.SYNC_HISTORY_DAYS,
+  recheckLimit = env.OLLAMA_RECHECK_LIMIT,
   concurrency = 5,
   now = () => new Date(),
 } = {}) {
-  // Emails are classified by the keyword rules (ruleClassifier.js); tests inject a fake.
-  const emailClassifier = classifier ?? createRuleClassifier();
+  // Keyword rules, or a local Ollama model with the rules as fallback (CLASSIFIER); tests inject a fake.
+  const emailClassifier = classifier ?? createEmailClassifier();
+
+  /**
+   * Second look: re-reads, with the LLM, up to `recheckLimit` emails the keyword
+   * rules turned away (not_job / error), newest first, past syncs included.
+   * Each email gets this once. Emails already turned into applications are
+   * never touched. Returns how many emails the LLM read.
+   */
+  async function recheckWithLlm(gmail, userId, limit, stats) {
+    const rows = await ProcessedEmail.find({
+      userId,
+      result: { $in: ['not_job', 'error'] },
+      classifiedBy: { $ne: 'ollama' },
+    })
+      .sort({ processedAt: -1, _id: -1 })
+      .limit(recheckLimit)
+      .select('gmailMessageId')
+      .lean();
+    if (!rows.length) return 0;
+
+    const outcomes = await Promise.all(
+      rows.map(({ gmailMessageId: id }) =>
+        limit(async () => {
+          if (!emailClassifier.available) return { id, kind: 'skip' };
+          let email;
+          try {
+            email = parseGmailMessage(await gmail.getMessage(id));
+          } catch (err) {
+            if (isConnectionError(err)) throw err;
+            // Deleted from Gmail: nothing to re-read, ever.
+            if (err instanceof GmailMessageNotFoundError) return { id, kind: 'done' };
+            return { id, kind: 'skip', err };
+          }
+          try {
+            return { id, email, kind: 'ok', result: await emailClassifier.recheck(email) };
+          } catch (err) {
+            // Ollama went away: leave it for the next sync. Bad output: don't retry forever.
+            return { id, err, kind: err instanceof OllamaUnavailableError ? 'skip' : 'done' };
+          }
+        }),
+      ),
+    );
+
+    let read = 0;
+    // Apply oldest first so statuses progress in the order the emails arrived.
+    outcomes.sort((a, b) => (a.email?.date?.getTime() ?? 0) - (b.email?.date?.getTime() ?? 0));
+    for (const outcome of outcomes) {
+      if (outcome.kind === 'skip') {
+        if (outcome.err) log(`second look at ${outcome.id} postponed:`, outcome.err.message);
+        continue;
+      }
+      if (outcome.kind === 'done') {
+        if (outcome.err) log(`second look at ${outcome.id} failed:`, outcome.err.message);
+        await recordRechecked(userId, outcome.id);
+        continue;
+      }
+      if (!outcome.result.is_job_application) {
+        read += 1;
+        await recordRechecked(userId, outcome.id, 'not_job');
+        continue;
+      }
+      try {
+        const applied = await applyJobEmail(userId, outcome.email, outcome.result);
+        if (applied === 'created') stats.created += 1;
+        else if (applied === 'updated') stats.updated += 1;
+        await recordRechecked(userId, outcome.id, 'job');
+        read += 1;
+      } catch (err) {
+        // Not marked: the next Ollama sync tries again.
+        log(`second look at ${outcome.id} could not be saved:`, err.message);
+      }
+    }
+    return read;
+  }
 
   function buildQuery(lastSyncedAt) {
     const window = lastSyncedAt
@@ -208,6 +289,8 @@ export function createGmailSync({
 
     try {
       const gmail = createGmail(decrypt(user.encryptedRefreshToken));
+      // Ollama only: is it running? If not, this sync uses the keyword rules.
+      const llmReady = (await emailClassifier.prepare?.()) ?? false;
       // At most `concurrency` Gmail requests in flight, for the read-state check and the fetches.
       const limit = pLimit(concurrency);
 
@@ -258,7 +341,7 @@ export function createGmailSync({
         }
         if (!outcome.result.is_job_application) {
           stats.skipped += 1;
-          await recordProcessed(user._id, outcome.id, 'not_job');
+          await recordProcessed(user._id, outcome.id, 'not_job', outcome.result.classifiedBy);
           continue;
         }
         try {
@@ -266,12 +349,16 @@ export function createGmailSync({
           if (applied === 'created') stats.created += 1;
           else if (applied === 'updated') stats.updated += 1;
           else stats.skipped += 1;
-          await recordProcessed(user._id, outcome.id, 'job');
+          await recordProcessed(user._id, outcome.id, 'job', outcome.result.classifiedBy);
         } catch (err) {
           stats.errors += 1;
           retryableFailures += 1;
           log(`message ${outcome.id} could not be saved:`, err.message);
         }
+      }
+
+      if (llmReady && emailClassifier.available && recheckLimit > 0) {
+        stats.aiRechecked = await recheckWithLlm(gmail, user._id, limit, stats);
       }
 
       // Last, so applications created or updated above are in step with Gmail too.
